@@ -76,15 +76,29 @@ The Sale object:
   "manual_reason": null,
   "actions": { "retry": false, "void": true, "manual": false },
   "retry_needs_warning": false,
+  "void_warning": "prompt_may_be_open",
+  "delivery": null,
   "fallback": { "kind": "till", "number": "000000", "account": null }
 }
 ```
 
-`status`: `requesting` (stored, gateway has not answered), `pending`, `succeeded`, `failed`, `cancelled`, `timed_out`,
+`status`: `requesting` (stored, gateway has not clearly answered), `pending`, `succeeded`, `failed`, `cancelled`, `timed_out`,
 `needs_review`, `voided` (cancelled by the attendant), `manual` (paid another way, not verified). `confirming` is true
 while the gateway holds an unverified success callback. `receipt` is only set for `succeeded`.
 
-- `GET /api/sales/:id`: the sale, after asking the gateway at most once a second if it is still open.
+- `delivery` is set only while `requesting`: `unclear_answers` (how many in a row), `last_try_at`, and `give_up_at`
+  (when the sale will move to `needs_review`).
+- `void_warning` says why cancelling needs a warning: `request_may_have_reached_gateway` (status `requesting`) or
+  `prompt_may_be_open` (status `pending`); `null` otherwise. Cancelling a `requesting` sale is allowed, adds the flag
+  `void_while_unconfirmed` and stops any re-sending.
+
+- `GET /api/sales/:id`: the sale, after asking the gateway at most once a second if it is still open. While
+  `requesting`, an unclear answer is not an error: the sale stays `requesting`, the create is re-sent with the same key
+  with back-off (2 s, 4 s, 8 s, then 15 s), and after 120 s (the gateway's 90 s window + 30 s) the sale becomes
+  `needs_review` with the flag `gateway_unreachable`.
+- `POST /api/sales/:id/resend`: "Retry now" for a sale still `requesting`. Re-sends the same create request with the
+  same `Idempotency-Key` immediately (no back-off); the gateway returns its existing payment if it made one, so it never
+  creates a second. On any other status it just returns the sale.
 - `GET /api/sales/active`: the caller's sale still waiting, or `null`.
 - `GET /api/sales?day=&status=a,b&attendant=`: attendants always get their own sales only.
 - `POST /api/sales/:id/retry` `{ retry_key }`

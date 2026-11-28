@@ -47,12 +47,41 @@ raised later without breaking existing PINs.
   with the same key and a different number or amount it is refused (409).
 - The sale row, the attempt row and the gateway `Idempotency-Key` are written in one D1 batch **before** the gateway
   is called.
-- If the gateway's answer is lost (timeout, 5xx, bad JSON), the attempt stays `requesting` and the next poll re-sends
-  the identical request with the same key. The gateway checks idempotency before anything else, so it returns the
+- If the gateway's answer is lost (timeout, 5xx, a non-JSON or HTML error page, network failure), the attempt stays
+  `requesting` and later polls and the cron job re-send the identical request with the same key, with back-off (see
+  "When the gateway cannot be reached"). The gateway checks idempotency before anything else, so it returns the
   payment if it made one. A 429 on a re-send is ignored because it says nothing about the original.
 - A retry is a new attempt with a new key and reference (`K-0042-2`), allowed only after `failed`, `cancelled` or
   `timed_out`, and itself idempotent on a retry key. A late answer on an earlier attempt is still applied: a success
   makes the sale Paid with a flag, or flags a possible double payment.
+
+## When the gateway cannot be reached
+
+Found in live use: a create that got no clear answer (for example Cloudflare error 1042 as an HTML page with HTTP 404) left the sale in `requesting` with a screen that waited forever, and the attendant voided it by hand. The client
+reports every such answer as `unavailable` (outcome unknown). That stays: it is never shown as paid or as failed,
+because the request may have created a payment whose answer was lost.
+
+- **Re-sends reuse the same Idempotency-Key and body**, so at most one payment can exist. They happen on status polls
+  and from the cron job, never from the browser. Back-off after the n-th unclear answer: 2 s, 4 s, 8 s, then 15 s
+  (`resendBackoffMs`), stored as `payment_attempts.send_failures`. **Retry now** (`POST /api/sales/:id/resend`) skips
+  the wait but sends the same request, so it cannot create a second payment either.
+- **The screen speaks after about 8 seconds** (a normal create takes a second or two) with the plain message, the time
+  spent and left, Retry now and Cancel sale. The till and "paid another way" are not offered: the customer may already
+  have a prompt.
+- **Give-up limit: 120 s** from when the attempt was stored = the gateway's 90 s payment window
+  (`payment_timeout_seconds` in its `/v1/config`) + a 30 s margin for the 8 s request timeout, the back-off and the
+  cron interval. By then any prompt that was sent has expired on the phone, so the gateway would have given a final
+  answer if it could be reached. The number is chosen, not measured. Then the sale becomes `needs_review` with the flag
+  `gateway_unreachable`: "Check with the customer and your M-Pesa statement before trying again; do not assume it was
+  not charged."
+- **Nothing is re-sent after that, or after the attendant cancels.** A re-send could put a prompt on the customer's
+  phone that nobody expects any more. The price is that a payment the gateway did make, whose answer never reached us,
+  is not picked up automatically; the flag puts the sale under "Needs attention" so a person checks.
+- **A late recovery inside the window** (the gateway answers, replaying the payment) continues normally, including
+  "Confirming the payment".
+- **Cancelling while `requesting` is allowed** but warns that the request may already have reached the gateway and to
+  check with the customer and the M-Pesa statement before taking payment another way. The audit entry records that the
+  gateway's answer was unknown and the sale gets the flag `void_while_unconfirmed`.
 
 ## Honest status
 
