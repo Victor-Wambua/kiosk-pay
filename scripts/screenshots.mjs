@@ -67,6 +67,8 @@ await pin('246810');
 await page.goto(`${base}/#/dashboard`);
 await page.locator('.ledger-total').waitFor();
 await page.waitForTimeout(500);
+// The bottom bar is fixed; keep it out of the middle of a full-page capture.
+await page.addStyleTag({ content: '.nav { position: static; }' });
 await shot('8-dashboard', true);
 await page.getByRole('button', { name: 'Close the day' }).click();
 await page.getByRole('button', { name: 'Yes, close the day' }).click();

@@ -8,7 +8,7 @@ export const en = {
   banner: {
     mock: 'Demo. Connected to the mock gateway: no real prompt is sent and no money moves.',
     sandbox:
-      "Sandbox. This build talks to Safaricom's sandbox through the test gateway: a real prompt can reach a real phone. One sandbox success has been seen once; whether it takes money from a real wallet has not been checked. Use only your own number and KES 1.",
+      "Sandbox. This build talks to Safaricom's sandbox through the test gateway: a real prompt can reach a real phone. A sandbox success has been observed once (a single sample); whether it takes money from a real wallet has not been checked. Use only your own number and KES 1.",
     unknown:
       'Warning: this app is connected to a gateway it does not recognise. It cannot tell whether real money moves. Do not use it with customers.',
     offline: 'Offline. Payments need the network, so requests are switched off until it is back.',
