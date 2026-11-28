@@ -125,11 +125,17 @@ export function nextSaleStatus(current: SaleStatus, attempt: AttemptStatus): Sal
   const fromAttempt = saleStatusFromAttempt(attempt);
   if (current === 'succeeded') {
     // Never downgrade a verified success. If the gateway ever reported something else, a person should look.
-    return { status: 'succeeded', addFlags: fromAttempt === 'succeeded' ? [] : ['gateway_status_changed'] };
+    return {
+      status: 'succeeded',
+      addFlags: fromAttempt === 'succeeded' ? [] : ['gateway_status_changed'],
+    };
   }
   if (current === 'voided' || current === 'manual') {
     if (fromAttempt === 'succeeded')
-      return { status: 'succeeded', addFlags: [current === 'voided' ? 'paid_after_void' : 'paid_after_manual'] };
+      return {
+        status: 'succeeded',
+        addFlags: [current === 'voided' ? 'paid_after_void' : 'paid_after_manual'],
+      };
     if (fromAttempt === 'needs_review') return { status: current, addFlags: ['earlier_request_needs_review'] };
     return { status: current, addFlags: [] };
   }
@@ -176,7 +182,8 @@ export function needsAttention(
 ): string[] {
   const reasons: string[] = [];
   if (sale.status === 'needs_review') reasons.push('needs_review');
-  for (const f of sale.flags) if ((ATTENTION_FLAGS as readonly string[]).includes(f) && !reasons.includes(f)) reasons.push(f);
+  for (const f of sale.flags)
+    if ((ATTENTION_FLAGS as readonly string[]).includes(f) && !reasons.includes(f)) reasons.push(f);
   const stuckAfter = (attemptExpiresAt ?? sale.created_at + 90_000) + 2 * 60_000;
   if ((sale.status === 'requesting' || sale.status === 'pending') && now > stuckAfter) reasons.push('stuck');
   return reasons;

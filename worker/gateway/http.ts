@@ -15,7 +15,9 @@ export function httpGateway(
   timeoutMs = 8000,
 ): GatewayClient {
   const call = async (method: string, path: string, body?: unknown, idemKey?: string): Promise<GatewayResponse> => {
-    const headers: Record<string, string> = { Authorization: `Bearer ${secretKey}` };
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${secretKey}`,
+    };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (idemKey) headers['Idempotency-Key'] = idemKey;
     let res: Response;
@@ -45,7 +47,11 @@ export function httpGateway(
     const message = typeof err?.message === 'string' ? err.message : '';
     if (res.status === 429) {
       const ra = Number(res.headers.get('Retry-After'));
-      return { kind: 'rate_limited', retryAfterSeconds: Number.isFinite(ra) && ra > 0 ? ra : 30, message };
+      return {
+        kind: 'rate_limited',
+        retryAfterSeconds: Number.isFinite(ra) && ra > 0 ? ra : 30,
+        message,
+      };
     }
     if (res.status >= 400 && res.status < 500 && res.status !== 408) {
       return { kind: 'rejected', httpStatus: res.status, code, message };

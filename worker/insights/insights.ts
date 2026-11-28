@@ -47,8 +47,25 @@ export interface DayInsights {
     yesterday: CompareBlock;
     last_week: CompareBlock;
   };
-  attention: { id: string; ref: string; amount: number; status: SaleStatus; reasons: string[]; created_at: string; attendant_name: string }[];
-  per_attendant?: { id: string; name: string; collected_kes: number; paid_count: number; requested_count: number; manual_count: number; manual_kes: number; success_percent: number | null }[];
+  attention: {
+    id: string;
+    ref: string;
+    amount: number;
+    status: SaleStatus;
+    reasons: string[];
+    created_at: string;
+    attendant_name: string;
+  }[];
+  per_attendant?: {
+    id: string;
+    name: string;
+    collected_kes: number;
+    paid_count: number;
+    requested_count: number;
+    manual_count: number;
+    manual_kes: number;
+    success_percent: number | null;
+  }[];
 }
 
 export interface CompareBlock {
@@ -84,12 +101,20 @@ export function totals(sales: { amount: number; status: SaleStatus }[]): Totals 
     paid_count: paid,
     average_kes: paid ? Math.round(collected / paid) : null,
     requested_count: requested,
-    success_rate: { paid, requested, percent: requested ? Math.round((paid / requested) * 100) : null },
+    success_rate: {
+      paid,
+      requested,
+      percent: requested ? Math.round((paid / requested) * 100) : null,
+    },
   };
 }
 
 export function byHour(sales: SaleLite[]) {
-  const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, paid_count: 0, collected_kes: 0 }));
+  const hours = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    paid_count: 0,
+    collected_kes: 0,
+  }));
   for (const s of sales) {
     if (s.status !== 'succeeded') continue;
     const h = hours[nairobiHour(s.created_at)]!;
@@ -104,10 +129,15 @@ export function byHour(sales: SaleLite[]) {
  * Slowest: among the hours from the first to the last sale of the day, the one with the fewest paid sales (ties:
  * earlier). Hours outside trading are not "slow", so they are not counted. Null when there were no paid sales.
  */
-export function busiestAndSlowest(sales: SaleLite[], hours: ReturnType<typeof byHour>): { busiest: number | null; slowest: number | null } {
+export function busiestAndSlowest(
+  sales: SaleLite[],
+  hours: ReturnType<typeof byHour>,
+): { busiest: number | null; slowest: number | null } {
   const paid = hours.filter((h) => h.paid_count > 0);
   if (paid.length === 0) return { busiest: null, slowest: null };
-  const busiest = [...paid].sort((a, b) => b.paid_count - a.paid_count || b.collected_kes - a.collected_kes || a.hour - b.hour)[0]!.hour;
+  const busiest = [...paid].sort(
+    (a, b) => b.paid_count - a.paid_count || b.collected_kes - a.collected_kes || a.hour - b.hour,
+  )[0]!.hour;
   const allHours = sales.map((s) => nairobiHour(s.created_at));
   const first = Math.min(...allHours);
   const last = Math.max(...allHours);
@@ -130,7 +160,13 @@ async function salesFor(db: D1Database, shopId: string, day: string, attendantId
   return rows.results;
 }
 
-async function compareBlock(db: D1Database, shopId: string, day: string, until: number | null, attendantId?: string): Promise<CompareBlock> {
+async function compareBlock(
+  db: D1Database,
+  shopId: string,
+  day: string,
+  until: number | null,
+  attendantId?: string,
+): Promise<CompareBlock> {
   const { start, end } = nairobiDayBounds(day);
   const cutoff = until === null ? end : start + until;
   const row = await db
@@ -140,8 +176,16 @@ async function compareBlock(db: D1Database, shopId: string, day: string, until: 
     )
     .bind(...(attendantId ? [shopId, day, cutoff, attendantId] : [shopId, day, cutoff]))
     .first<{ collected: number; paid: number }>();
-  const hhmm = until === null ? null : `${String(Math.floor(until / 3_600_000)).padStart(2, '0')}:${String(Math.floor((until % 3_600_000) / 60_000)).padStart(2, '0')}`;
-  return { day, until: hhmm, collected_kes: row?.collected ?? 0, paid_count: row?.paid ?? 0 };
+  const hhmm =
+    until === null
+      ? null
+      : `${String(Math.floor(until / 3_600_000)).padStart(2, '0')}:${String(Math.floor((until % 3_600_000) / 60_000)).padStart(2, '0')}`;
+  return {
+    day,
+    until: hhmm,
+    collected_kes: row?.collected ?? 0,
+    paid_count: row?.paid ?? 0,
+  };
 }
 
 export async function dayInsights(
@@ -149,14 +193,25 @@ export async function dayInsights(
   shopId: string,
   day: string,
   now: number,
-  opts: { attendantId?: string; perAttendant?: boolean; attentionFor?: string } = {},
+  opts: {
+    attendantId?: string;
+    perAttendant?: boolean;
+    attentionFor?: string;
+  } = {},
 ): Promise<DayInsights> {
   const sales = await salesFor(db, shopId, day, opts.attendantId);
   const isToday = day === nairobiDate(now);
   const sinceMidnight = isToday ? now - nairobiDayBounds(day).start : null;
   const hours = byHour(sales);
   const { busiest, slowest } = busiestAndSlowest(sales, hours);
-  const outcomes = { cancelled: 0, timed_out: 0, failed: 0, needs_review: 0, voided: 0, waiting: 0 };
+  const outcomes = {
+    cancelled: 0,
+    timed_out: 0,
+    failed: 0,
+    needs_review: 0,
+    voided: 0,
+    waiting: 0,
+  };
   let manualCount = 0;
   let manualKes = 0;
   for (const s of sales) {
@@ -168,7 +223,10 @@ export async function dayInsights(
   }
   const attention = sales
     .filter((s) => !opts.attentionFor || s.attendant_id === opts.attentionFor)
-    .map((s) => ({ s, reasons: needsAttention({ status: s.status, flags: parse(s.flags), created_at: s.created_at }, s.expires_at, now) }))
+    .map((s) => ({
+      s,
+      reasons: needsAttention({ status: s.status, flags: parse(s.flags), created_at: s.created_at }, s.expires_at, now),
+    }))
     .filter((x) => x.reasons.length > 0)
     .map(({ s, reasons }) => ({
       id: s.id,
@@ -199,7 +257,7 @@ export async function dayInsights(
   };
   if (opts.perAttendant) {
     const users = await db
-      .prepare("SELECT id, name FROM users WHERE shop_id = ? ORDER BY role DESC, name")
+      .prepare('SELECT id, name FROM users WHERE shop_id = ? ORDER BY role DESC, name')
       .bind(shopId)
       .all<{ id: string; name: string }>();
     result.per_attendant = users.results
@@ -236,7 +294,13 @@ export async function weekInsights(db: D1Database, shopId: string, endDay: strin
        GROUP BY day`,
     )
     .bind(...(attendantId ? [shopId, startDay, endDay, attendantId] : [shopId, startDay, endDay]))
-    .all<{ day: string; collected: number; paid: number; requested: number; manual_kes: number }>();
+    .all<{
+      day: string;
+      collected: number;
+      paid: number;
+      requested: number;
+      manual_kes: number;
+    }>();
   const byDay = new Map(rows.results.map((r) => [r.day, r]));
   const days = Array.from({ length: 7 }, (_, i) => {
     const day = addDays(startDay, i);

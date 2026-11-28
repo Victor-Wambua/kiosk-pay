@@ -65,7 +65,9 @@ describe('session bootstrap and demo login', () => {
     const c = h.client();
     const ok = await c.login('usr_brian', DEMO_PINS.usr_brian!);
     expect(ok.status).toBe(200);
-    const row = await env.DB.prepare('SELECT pin_hash, pin_iterations FROM users WHERE id = ?').bind('usr_brian').first<any>();
+    const row = await env.DB.prepare('SELECT pin_hash, pin_iterations FROM users WHERE id = ?')
+      .bind('usr_brian')
+      .first<any>();
     expect(row.pin_hash).toBeTruthy();
     expect(row.pin_hash).not.toContain(DEMO_PINS.usr_brian);
     expect(row.pin_iterations).toBe(PIN_ITERATIONS);
@@ -91,7 +93,11 @@ describe('login, cookies and lockout', () => {
     const c = h.client();
     const r = await c.login(shop.a1.id, shop.a1.pin);
     expect(r.status).toBe(200);
-    expect(r.body.data.user).toEqual({ id: shop.a1.id, name: 'Achieng', role: 'attendant' });
+    expect(r.body.data.user).toEqual({
+      id: shop.a1.id,
+      name: 'Achieng',
+      role: 'attendant',
+    });
     const cookies = r.res.headers.getSetCookie();
     const session = cookies.find((x) => x.startsWith('kp_session='))!;
     expect(session).toMatch(/HttpOnly/i);
@@ -138,9 +144,13 @@ describe('login, cookies and lockout', () => {
     expect(sixth.res.headers.get('Retry-After')).toBe('60');
     h.advance(61_000);
     expect((await c.login(shop.a2.id, shop.a2.pin)).status).toBe(200);
-    const row = await env.DB.prepare('SELECT failed_count, locked_until FROM users WHERE id = ?').bind(shop.a2.id).first<any>();
+    const row = await env.DB.prepare('SELECT failed_count, locked_until FROM users WHERE id = ?')
+      .bind(shop.a2.id)
+      .first<any>();
     expect(row).toEqual({ failed_count: 0, locked_until: 0 });
-    const audit = await env.DB.prepare("SELECT action FROM audit_log WHERE subject = ? ORDER BY id").bind(shop.a2.id).all<any>();
+    const audit = await env.DB.prepare('SELECT action FROM audit_log WHERE subject = ? ORDER BY id')
+      .bind(shop.a2.id)
+      .all<any>();
     const actions = audit.results.map((a) => a.action);
     expect(actions.filter((a) => a === 'login_failed')).toHaveLength(4);
     expect(actions).toContain('login_locked');
@@ -204,7 +214,7 @@ describe('CSRF, origin and roles', () => {
     expect((await c.post('/api/days/2026-11-28/reopen', { reason: 'because' })).status).toBe(403);
   });
 
-  it('lets the owner manage people; changes end that person\'s sessions and are audited', async () => {
+  it("lets the owner manage people; changes end that person's sessions and are audited", async () => {
     const shop = await createShop();
     const h = harness();
     const owner = h.client();
@@ -213,25 +223,43 @@ describe('CSRF, origin and roles', () => {
     await att.login(shop.a1.id, shop.a1.pin);
     expect((await att.get('/api/shop')).status).toBe(200);
 
-    const add = await owner.post('/api/users', { name: 'Wanjiku', pin: '573920' });
+    const add = await owner.post('/api/users', {
+      name: 'Wanjiku',
+      pin: '573920',
+    });
     expect(add.status).toBe(201);
     expect((await owner.post('/api/users', { name: 'Weak', pin: '123456' })).status).toBe(422);
 
-    const promote = await owner.json('PATCH', `/api/users/${shop.a1.id}`, { role: 'owner' });
+    const promote = await owner.json('PATCH', `/api/users/${shop.a1.id}`, {
+      role: 'owner',
+    });
     expect(promote.status).toBe(200);
     expect(promote.body.data.role).toBe('owner');
     expect((await att.get('/api/shop')).status).toBe(401); // session ended by the role change
 
-    const audit = await env.DB.prepare("SELECT action, detail FROM audit_log WHERE subject = ? AND action = 'role_changed'").bind(shop.a1.id).first<any>();
-    expect(JSON.parse(audit.detail)).toEqual({ from: 'attendant', to: 'owner' });
+    const audit = await env.DB.prepare(
+      "SELECT action, detail FROM audit_log WHERE subject = ? AND action = 'role_changed'",
+    )
+      .bind(shop.a1.id)
+      .first<any>();
+    expect(JSON.parse(audit.detail)).toEqual({
+      from: 'attendant',
+      to: 'owner',
+    });
 
     // The last active owner cannot be demoted or deactivated.
-    await owner.json('PATCH', `/api/users/${shop.a1.id}`, { role: 'attendant' });
-    const lastOwner = await owner.json('PATCH', `/api/users/${shop.owner.id}`, { active: false });
+    await owner.json('PATCH', `/api/users/${shop.a1.id}`, {
+      role: 'attendant',
+    });
+    const lastOwner = await owner.json('PATCH', `/api/users/${shop.owner.id}`, {
+      active: false,
+    });
     expect(lastOwner.status).toBe(409);
     expect(lastOwner.body.error.code).toBe('last_owner');
 
-    const deactivate = await owner.json('PATCH', `/api/users/${shop.a2.id}`, { active: false });
+    const deactivate = await owner.json('PATCH', `/api/users/${shop.a2.id}`, {
+      active: false,
+    });
     expect(deactivate.body.data.active).toBe(false);
     expect((await h.client('203.0.113.21').login(shop.a2.id, shop.a2.pin)).status).toBe(401);
   });
@@ -284,8 +312,12 @@ describe('inactivity lock and sign out', () => {
 describe('audit log', () => {
   it('is append-only', async () => {
     await env.DB.prepare("INSERT INTO audit_log (shop_id, at, action) VALUES ('shop_demo', 1, 'test_entry')").run();
-    await expect(env.DB.prepare("UPDATE audit_log SET action = 'changed' WHERE action = 'test_entry'").run()).rejects.toThrow(/append-only/);
-    await expect(env.DB.prepare("DELETE FROM audit_log WHERE action = 'test_entry'").run()).rejects.toThrow(/append-only/);
+    await expect(
+      env.DB.prepare("UPDATE audit_log SET action = 'changed' WHERE action = 'test_entry'").run(),
+    ).rejects.toThrow(/append-only/);
+    await expect(env.DB.prepare("DELETE FROM audit_log WHERE action = 'test_entry'").run()).rejects.toThrow(
+      /append-only/,
+    );
     const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'test_entry'").first<any>();
     expect(row.n).toBe(1);
   });
@@ -305,7 +337,12 @@ describe('audit log', () => {
 describe('first-run setup', () => {
   it('is refused once a shop exists', async () => {
     const h = harness();
-    const r = await h.client().post('/api/setup', { setup_token: env.SETUP_TOKEN, shop_name: 'New', owner_name: 'Me', pin: '573920' });
+    const r = await h.client().post('/api/setup', {
+      setup_token: env.SETUP_TOKEN,
+      shop_name: 'New',
+      owner_name: 'Me',
+      pin: '573920',
+    });
     expect(r.status).toBe(409);
   });
 });

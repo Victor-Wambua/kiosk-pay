@@ -66,7 +66,8 @@ export function authRoutes() {
     const shopName = str(body, 'shop_name', { max: 60 });
     const ownerName = str(body, 'owner_name', { max: 40 });
     const pin = body.pin;
-    if (!isValidPin(pin) || isWeakPin(pin)) throw new ApiError(422, 'validation_error', 'Choose a 6-digit PIN that is not a simple pattern.', 'pin');
+    if (!isValidPin(pin) || isWeakPin(pin))
+      throw new ApiError(422, 'validation_error', 'Choose a 6-digit PIN that is not a simple pattern.', 'pin');
     const now = deps.now();
     const h = await hashPin(cfg.pinPepper, pin);
     const shopId = randomId('shop');
@@ -74,9 +75,17 @@ export function authRoutes() {
     await db.batch([
       db.prepare('INSERT INTO shops (id, name, created_at) VALUES (?, ?, ?)').bind(shopId, shopName, now),
       db
-        .prepare("INSERT INTO users (id, shop_id, name, role, pin_hash, pin_salt, pin_iterations, created_at) VALUES (?, ?, ?, 'owner', ?, ?, ?, ?)")
+        .prepare(
+          "INSERT INTO users (id, shop_id, name, role, pin_hash, pin_salt, pin_iterations, created_at) VALUES (?, ?, ?, 'owner', ?, ?, ?, ?)",
+        )
         .bind(userId, shopId, ownerName, h.hash, h.salt, h.iterations, now),
-      auditStmt(db, now, { shopId, actorId: userId, action: 'shop_created', subject: shopId, ipHash: c.var.ipHash }),
+      auditStmt(db, now, {
+        shopId,
+        actorId: userId,
+        action: 'shop_created',
+        subject: shopId,
+        ipHash: c.var.ipHash,
+      }),
     ]);
     return c.json({ data: { ok: true } }, 201);
   });
@@ -86,7 +95,13 @@ export function authRoutes() {
     const userId = str(body, 'user_id', { max: 64 });
     const { user, csrf } = await login(c, userId, typeof body.pin === 'string' ? body.pin : '');
     const shop = await c.env.DB.prepare('SELECT * FROM shops WHERE id = ?').bind(user.shop_id).first<ShopRow>();
-    return c.json({ data: { user: publicUser(user), shop: shop ? publicShop(shop) : null, csrf } });
+    return c.json({
+      data: {
+        user: publicUser(user),
+        shop: shop ? publicShop(shop) : null,
+        csrf,
+      },
+    });
   });
 
   r.post('/auth/unlock', requireAuth, async (c) => {
@@ -100,7 +115,10 @@ export function authRoutes() {
     } catch (e) {
       // A lockout on the lock screen also ends the session: someone else may be trying PINs.
       if (e instanceof ApiError && e.code === 'locked') {
-        await db.prepare('UPDATE sessions SET revoked_at = ? WHERE id = ?').bind(c.var.deps.now(), auth.sessionId).run();
+        await db
+          .prepare('UPDATE sessions SET revoked_at = ? WHERE id = ?')
+          .bind(c.var.deps.now(), auth.sessionId)
+          .run();
         clearCookies(c);
       }
       throw e;
@@ -108,9 +126,17 @@ export function authRoutes() {
     const now = c.var.deps.now();
     await db.batch([
       db.prepare('UPDATE sessions SET last_active_at = ? WHERE id = ?').bind(now, auth.sessionId),
-      auditStmt(db, now, { shopId: auth.shop.id, actorId: auth.user.id, action: 'unlock', subject: auth.user.id, ipHash: c.var.ipHash }),
+      auditStmt(db, now, {
+        shopId: auth.shop.id,
+        actorId: auth.user.id,
+        action: 'unlock',
+        subject: auth.user.id,
+        ipHash: c.var.ipHash,
+      }),
     ]);
-    return c.json({ data: { user: publicUser(auth.user), shop: publicShop(auth.shop) } });
+    return c.json({
+      data: { user: publicUser(auth.user), shop: publicShop(auth.shop) },
+    });
   });
 
   /** Locks now (the "Lock" button). The next call needs the PIN. */
@@ -125,7 +151,13 @@ export function authRoutes() {
     const now = deps.now();
     await db.batch([
       db.prepare('UPDATE sessions SET revoked_at = ? WHERE id = ?').bind(now, auth.sessionId),
-      auditStmt(db, now, { shopId: auth.shop.id, actorId: auth.user.id, action: 'logout', subject: auth.user.id, ipHash: c.var.ipHash }),
+      auditStmt(db, now, {
+        shopId: auth.shop.id,
+        actorId: auth.user.id,
+        action: 'logout',
+        subject: auth.user.id,
+        ipHash: c.var.ipHash,
+      }),
     ]);
     clearCookies(c);
     return c.json({ data: { ok: true } });

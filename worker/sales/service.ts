@@ -126,7 +126,11 @@ export interface CreateSaleInput {
  * to D1 before the gateway is called, so a double tap, a reload or a retried request with the same client_key can
  * never send a second prompt: it finds the stored sale instead.
  */
-export async function createSale(ctx: SaleCtx, auth: Auth, input: CreateSaleInput): Promise<{ sale: SaleRow; created: boolean }> {
+export async function createSale(
+  ctx: SaleCtx,
+  auth: Auth,
+  input: CreateSaleInput,
+): Promise<{ sale: SaleRow; created: boolean }> {
   const { db, cfg } = ctx;
   const shop = auth.shop;
   const amountCheck = checkAmount(input.amount, shop.max_sale_kes, shop.confirm_above_kes);
@@ -151,11 +155,18 @@ export async function createSale(ctx: SaleCtx, auth: Auth, input: CreateSaleInpu
     customerId = cust.id;
   } else {
     phone = normalisePhone(input.phone ?? '');
-    if (!phone) throw new ApiError(422, 'validation_error', 'Enter a Safaricom number: 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX.', 'phone');
+    if (!phone)
+      throw new ApiError(
+        422,
+        'validation_error',
+        'Enter a Safaricom number: 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX.',
+        'phone',
+      );
   }
   let scenario: string | null = null;
   if (input.scenario) {
-    if (!cfg.demoMode || cfg.gatewayKind !== 'mock') throw new ApiError(422, 'validation_error', 'Scenarios are only available in demo mode.', 'scenario');
+    if (!cfg.demoMode || cfg.gatewayKind !== 'mock')
+      throw new ApiError(422, 'validation_error', 'Scenarios are only available in demo mode.', 'scenario');
     scenario = input.scenario;
   }
   const phoneHash = await hashPhone(cfg.dataSecret, phone);
@@ -168,12 +179,18 @@ export async function createSale(ctx: SaleCtx, auth: Auth, input: CreateSaleInpu
   if (existing) return replay(ctx, existing, requestHash);
 
   if (amountCheck.needsConfirm && input.confirmed_large !== true) {
-    throw new ApiError(422, 'confirm_required', `Amounts over KES ${shop.confirm_above_kes.toLocaleString('en-KE')} need a confirm step.`, 'amount');
+    throw new ApiError(
+      422,
+      'confirm_required',
+      `Amounts over KES ${shop.confirm_above_kes.toLocaleString('en-KE')} need a confirm step.`,
+      'amount',
+    );
   }
   const now = ctx.now();
   const day = nairobiDate(now);
-  if (await isDayClosed(db, shop.id, day)) throw new ApiError(409, 'day_closed', 'Today has been closed. The owner can reopen it.');
-  await assertSaleRate(ctx, auth.user.id, phoneHash);
+  if (await isDayClosed(db, shop.id, day))
+    throw new ApiError(409, 'day_closed', 'Today has been closed. The owner can reopen it.');
+  await assertSaleRate(ctx, shop.id, auth.user.id, phoneHash);
 
   const saleId = randomId('sale');
   const attemptId = randomId('att');
@@ -186,7 +203,20 @@ export async function createSale(ctx: SaleCtx, auth: Auth, input: CreateSaleInpu
            status, day, created_at, updated_at)
          SELECT ?, id, 'K-' || printf('%04d', next_ref), ?, ?, ?, ?, ?, ?, ?, 'requesting', ?, ?, ? FROM shops WHERE id = ?`,
       )
-      .bind(saleId, auth.user.id, amount, phoneHash, maskPhone(phone), phoneEnc, input.client_key, requestHash, day, now, now, shop.id),
+      .bind(
+        saleId,
+        auth.user.id,
+        amount,
+        phoneHash,
+        maskPhone(phone),
+        phoneEnc,
+        input.client_key,
+        requestHash,
+        day,
+        now,
+        now,
+        shop.id,
+      ),
     db.prepare('UPDATE shops SET next_ref = next_ref + 1 WHERE id = ?').bind(shop.id),
     db
       .prepare(
@@ -195,7 +225,7 @@ export async function createSale(ctx: SaleCtx, auth: Auth, input: CreateSaleInpu
       )
       .bind(attemptId, idemKey, input.client_key, scenario, now, now, saleId),
     hitStmt(db, `sale-user:${auth.user.id}`, now),
-    hitStmt(db, `sale-phone:${phoneHash}`, now),
+    hitStmt(db, `sale-phone:${shop.id}:${phoneHash}`, now),
     auditStmt(db, now, {
       shopId: shop.id,
       actorId: auth.user.id,
@@ -209,7 +239,12 @@ export async function createSale(ctx: SaleCtx, auth: Auth, input: CreateSaleInpu
     stmts.push(db.prepare('UPDATE saved_customers SET last_used_at = ? WHERE id = ?').bind(now, customerId));
   } else if (input.save_customer) {
     if (input.customer_consent !== true) {
-      throw new ApiError(422, 'consent_required', 'Tick that the customer agreed before saving their number.', 'customer_consent');
+      throw new ApiError(
+        422,
+        'consent_required',
+        'Tick that the customer agreed before saving their number.',
+        'customer_consent',
+      );
     }
     const custId = randomId('cus');
     stmts.push(
@@ -219,8 +254,23 @@ export async function createSale(ctx: SaleCtx, auth: Auth, input: CreateSaleInpu
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (shop_id, phone_hash) DO UPDATE SET last_used_at = excluded.last_used_at`,
         )
-        .bind(custId, shop.id, phoneHash, maskPhone(phone), await encryptText(cfg.dataSecret, phone, `customer:${custId}`), auth.user.id, now, now),
-      auditStmt(db, now, { shopId: shop.id, actorId: auth.user.id, action: 'customer_saved', subject: custId, detail: { consent: true } }),
+        .bind(
+          custId,
+          shop.id,
+          phoneHash,
+          maskPhone(phone),
+          await encryptText(cfg.dataSecret, phone, `customer:${custId}`),
+          auth.user.id,
+          now,
+          now,
+        ),
+      auditStmt(db, now, {
+        shopId: shop.id,
+        actorId: auth.user.id,
+        action: 'customer_saved',
+        subject: custId,
+        detail: { consent: true },
+      }),
     );
   }
   try {
@@ -242,26 +292,42 @@ export async function createSale(ctx: SaleCtx, auth: Auth, input: CreateSaleInpu
 
 async function replay(ctx: SaleCtx, sale: SaleRow, requestHash: string): Promise<{ sale: SaleRow; created: boolean }> {
   if (sale.request_hash !== requestHash) {
-    throw new ApiError(409, 'idempotency_conflict', 'This sale was already sent with a different number or amount. Start a new sale.');
+    throw new ApiError(
+      409,
+      'idempotency_conflict',
+      'This sale was already sent with a different number or amount. Start a new sale.',
+    );
   }
   return { sale: await progressSale(ctx, sale), created: false };
 }
 
-async function assertSaleRate(ctx: SaleCtx, userId: string, phoneHash: string): Promise<void> {
+async function assertSaleRate(ctx: SaleCtx, shopId: string, userId: string, phoneHash: string): Promise<void> {
   const now = ctx.now();
   const u = LIMITS.salesPerUser;
   const p = LIMITS.salesPerPhone;
   const [byUser, byPhone] = await Promise.all([
     countSince(ctx.db, `sale-user:${userId}`, now - u.windowMs),
-    countSince(ctx.db, `sale-phone:${phoneHash}`, now - p.windowMs),
+    countSince(ctx.db, `sale-phone:${shopId}:${phoneHash}`, now - p.windowMs),
   ]);
   if (byUser.count >= u.max) {
     const ra = Math.ceil(((byUser.oldest ?? now) + u.windowMs - now) / 1000);
-    throw new ApiError(429, 'rate_limited', 'Too many sales in a short time. Wait a few minutes.', undefined, Math.max(1, ra));
+    throw new ApiError(
+      429,
+      'rate_limited',
+      'Too many sales in a short time. Wait a few minutes.',
+      undefined,
+      Math.max(1, ra),
+    );
   }
   if (byPhone.count >= p.max) {
     const ra = Math.ceil(((byPhone.oldest ?? now) + p.windowMs - now) / 1000);
-    throw new ApiError(429, 'rate_limited', 'Too many payment requests to this number. Wait a few minutes or use the till.', undefined, Math.max(1, ra));
+    throw new ApiError(
+      429,
+      'rate_limited',
+      'Too many payment requests to this number. Wait a few minutes or use the till.',
+      undefined,
+      Math.max(1, ra),
+    );
   }
 }
 
@@ -277,7 +343,10 @@ function createBody(sale: SaleRow, attempt: AttemptRow, phone: string) {
 
 /** Sends (or re-sends, with the same Idempotency-Key and body) the create request for an attempt. */
 async function sendCreate(ctx: SaleCtx, sale: SaleRow, attempt: AttemptRow, phone: string): Promise<void> {
-  await ctx.db.prepare('UPDATE payment_attempts SET last_checked_at = ? WHERE id = ?').bind(ctx.now(), attempt.id).run();
+  await ctx.db
+    .prepare('UPDATE payment_attempts SET last_checked_at = ? WHERE id = ?')
+    .bind(ctx.now(), attempt.id)
+    .run();
   const res = await ctx.gateway.createPayment(createBody(sale, attempt, phone), attempt.idempotency_key);
   await applyResponse(ctx, sale.id, attempt.id, res);
 }
@@ -285,13 +354,24 @@ async function sendCreate(ctx: SaleCtx, sale: SaleRow, attempt: AttemptRow, phon
 /**
  * Applies a gateway answer to an attempt and its sale. Safe to call repeatedly with the same answer.
  */
-export async function applyResponse(ctx: SaleCtx, saleId: string, attemptId: string, res: GatewayResponse): Promise<void> {
+export async function applyResponse(
+  ctx: SaleCtx,
+  saleId: string,
+  attemptId: string,
+  res: GatewayResponse,
+): Promise<void> {
   const patch = attemptFromResponse(res);
   if (!patch) return; // No usable answer: the outcome is unknown, so nothing changes. The next poll asks again.
   await applyPatch(ctx, saleId, attemptId, patch);
 }
 
-async function applyPatch(ctx: SaleCtx, saleId: string, attemptId: string, patch: AttemptPatch, tries = 0): Promise<void> {
+async function applyPatch(
+  ctx: SaleCtx,
+  saleId: string,
+  attemptId: string,
+  patch: AttemptPatch,
+  tries = 0,
+): Promise<void> {
   const { db } = ctx;
   const now = ctx.now();
   const attempt = await db.prepare('SELECT * FROM payment_attempts WHERE id = ?').bind(attemptId).first<AttemptRow>();
@@ -310,9 +390,11 @@ async function applyPatch(ctx: SaleCtx, saleId: string, attemptId: string, patch
       : { status: sale.status, addFlags: [] };
   const flags = mergeFlags(parseFlags(sale.flags), patch.flags, change.addFlags);
   const confirming = isCurrent && change.status === 'pending' && patch.confirming ? 1 : 0;
-  const receipt = change.status === 'succeeded' ? (patch.receipt ?? sale.receipt) : sale.status === 'succeeded' ? sale.receipt : null;
+  const receipt =
+    change.status === 'succeeded' ? (patch.receipt ?? sale.receipt) : sale.status === 'succeeded' ? sale.receipt : null;
   const statusChanged = change.status !== sale.status;
-  const settled = statusChanged && change.status !== 'requesting' && change.status !== 'pending' ? now : sale.settled_at;
+  const settled =
+    statusChanged && change.status !== 'requesting' && change.status !== 'pending' ? now : sale.settled_at;
   const reason = isCurrent ? (patch.reason ?? (change.status === 'failed' ? 'mpesa_failed' : null)) : sale.reason;
   const keepPhone = !(FINAL as readonly string[]).includes(change.status);
 
@@ -341,7 +423,18 @@ async function applyPatch(ctx: SaleCtx, saleId: string, attemptId: string, patch
            phone_enc = CASE WHEN ? THEN phone_enc ELSE NULL END, version = version + 1, updated_at = ?
          WHERE id = ? AND version = ?`,
       )
-      .bind(change.status, confirming, receipt, JSON.stringify(flags), reason, settled, keepPhone ? 1 : 0, now, sale.id, sale.version),
+      .bind(
+        change.status,
+        confirming,
+        receipt,
+        JSON.stringify(flags),
+        reason,
+        settled,
+        keepPhone ? 1 : 0,
+        now,
+        sale.id,
+        sale.version,
+      ),
   ];
   if (statusChanged || (attemptChanged && !isCurrent)) {
     stmts.push(
@@ -350,7 +443,13 @@ async function applyPatch(ctx: SaleCtx, saleId: string, attemptId: string, patch
         actorId: null,
         action: 'sale_status',
         subject: sale.id,
-        detail: { from: sale.status, to: change.status, attempt: attempt.n, gateway_status: patch.status, ...(change.addFlags.length ? { flags: change.addFlags } : {}) },
+        detail: {
+          from: sale.status,
+          to: change.status,
+          attempt: attempt.n,
+          gateway_status: patch.status,
+          ...(change.addFlags.length ? { flags: change.addFlags } : {}),
+        },
       }),
     );
   }
@@ -365,20 +464,31 @@ async function applyPatch(ctx: SaleCtx, saleId: string, attemptId: string, patch
  * Brings a sale up to date with the gateway if its current request is still open. Called by status polls (at most
  * once a second per attempt) and by the cron job.
  */
-export async function progressSale(ctx: SaleCtx, sale: SaleRow, minIntervalMs = POLL_MIN_INTERVAL_MS): Promise<SaleRow> {
+export async function progressSale(
+  ctx: SaleCtx,
+  sale: SaleRow,
+  minIntervalMs = POLL_MIN_INTERVAL_MS,
+): Promise<SaleRow> {
   const attempt = await getAttempt(ctx.db, sale.id, sale.current_attempt);
   if (attempt) await progressAttempt(ctx, sale, attempt, minIntervalMs);
   return (await getSale(ctx.db, sale.shop_id, sale.id)) ?? sale;
 }
 
-export async function progressAttempt(ctx: SaleCtx, sale: SaleRow, attempt: AttemptRow, minIntervalMs: number): Promise<void> {
+export async function progressAttempt(
+  ctx: SaleCtx,
+  sale: SaleRow,
+  attempt: AttemptRow,
+  minIntervalMs: number,
+): Promise<void> {
   const open = attempt.status === 'requesting' || attempt.status === 'pending';
   const lateCheck = attempt.status === 'timed_out'; // a late success can still turn up at the gateway
   if (!open && !lateCheck) return;
   const now = ctx.now();
   // Claim the check so concurrent polls do not all call the gateway.
   const claim = await ctx.db
-    .prepare('UPDATE payment_attempts SET last_checked_at = ? WHERE id = ? AND last_checked_at = ? AND ? - last_checked_at >= ?')
+    .prepare(
+      'UPDATE payment_attempts SET last_checked_at = ? WHERE id = ? AND last_checked_at = ? AND ? - last_checked_at >= ?',
+    )
     .bind(now, attempt.id, attempt.last_checked_at, now, minIntervalMs)
     .run();
   if (claim.meta.changes === 0) return;
@@ -413,34 +523,52 @@ export async function retrySale(ctx: SaleCtx, auth: Auth, sale: SaleRow, retryKe
   if (!RETRYABLE.includes(sale.status)) {
     throw new ApiError(409, 'not_retryable', retryRefusal(sale.status));
   }
-  if (await isDayClosed(db, sale.shop_id, sale.day)) throw new ApiError(409, 'day_closed', 'That day has been closed. Start a new sale.');
-  if (!sale.phone_enc) throw new ApiError(409, 'number_forgotten', 'The number for this sale is no longer kept. Start a new sale.');
-  await assertSaleRate(ctx, auth.user.id, sale.phone_hash);
+  if (await isDayClosed(db, sale.shop_id, sale.day))
+    throw new ApiError(409, 'day_closed', 'That day has been closed. Start a new sale.');
+  if (!sale.phone_enc)
+    throw new ApiError(409, 'number_forgotten', 'The number for this sale is no longer kept. Start a new sale.');
+  await assertSaleRate(ctx, sale.shop_id, auth.user.id, sale.phone_hash);
   const now = ctx.now();
   const n = sale.current_attempt + 1;
   const attemptId = randomId('att');
-  const results = await db.batch([
-    db
-      .prepare(
-        `UPDATE sales SET current_attempt = ?, status = 'requesting', confirming = 0, reason = NULL, settled_at = NULL,
+  const findPrior = () =>
+    db.prepare('SELECT id FROM payment_attempts WHERE sale_id = ? AND client_key = ?').bind(sale.id, retryKey).first();
+  let results: D1Result[];
+  try {
+    results = await db.batch([
+      db
+        .prepare(
+          `UPDATE sales SET current_attempt = ?, status = 'requesting', confirming = 0, reason = NULL, settled_at = NULL,
            version = version + 1, updated_at = ?
          WHERE id = ? AND current_attempt = ? AND status IN ('failed', 'cancelled', 'timed_out')`,
-      )
-      .bind(n, now, sale.id, sale.current_attempt),
-    db
-      .prepare(
-        `INSERT INTO payment_attempts (id, sale_id, n, idempotency_key, client_key, reference, scenario, status, created_at, updated_at)
+        )
+        .bind(n, now, sale.id, sale.current_attempt),
+      db
+        .prepare(
+          `INSERT INTO payment_attempts (id, sale_id, n, idempotency_key, client_key, reference, scenario, status, created_at, updated_at)
          SELECT ?, s.id, ?, ?, ?, s.ref || '-' || ?, a.scenario, 'requesting', ?, ?
          FROM sales s JOIN payment_attempts a ON a.sale_id = s.id AND a.n = ?
          WHERE s.id = ? AND s.current_attempt = ? AND s.status = 'requesting'`,
-      )
-      .bind(attemptId, n, crypto.randomUUID(), retryKey, n, now, now, sale.current_attempt, sale.id, n),
-    hitStmt(db, `sale-user:${auth.user.id}`, now),
-    hitStmt(db, `sale-phone:${sale.phone_hash}`, now),
-    auditStmt(db, now, { shopId: sale.shop_id, actorId: auth.user.id, action: 'sale_retry', subject: sale.id, detail: { attempt: n }, ipHash: ctx.ipHash }),
-  ]);
+        )
+        .bind(attemptId, n, crypto.randomUUID(), retryKey, String(n), now, now, sale.current_attempt, sale.id, n),
+      hitStmt(db, `sale-user:${auth.user.id}`, now),
+      hitStmt(db, `sale-phone:${sale.shop_id}:${sale.phone_hash}`, now),
+      auditStmt(db, now, {
+        shopId: sale.shop_id,
+        actorId: auth.user.id,
+        action: 'sale_retry',
+        subject: sale.id,
+        detail: { attempt: n },
+        ipHash: ctx.ipHash,
+      }),
+    ]);
+  } catch (e) {
+    // A simultaneous retry with the same key won the race (unique sale_id + client_key); the batch rolled back.
+    if (await findPrior()) return progressSale(ctx, (await getSale(db, sale.shop_id, sale.id))!);
+    throw e;
+  }
   if ((results[1]?.meta.changes ?? 0) === 0) {
-    const again = await db.prepare('SELECT * FROM payment_attempts WHERE sale_id = ? AND client_key = ?').bind(sale.id, retryKey).first();
+    const again = await findPrior();
     const fresh = (await getSale(db, sale.shop_id, sale.id))!;
     if (again) return progressSale(ctx, fresh);
     throw new ApiError(409, 'not_retryable', retryRefusal(fresh.status));
@@ -486,16 +614,30 @@ export async function voidSale(ctx: SaleCtx, auth: Auth, sale: SaleRow, reason: 
       ipHash: ctx.ipHash,
     }),
   ]);
-  if ((results[0]?.meta.changes ?? 0) === 0) throw new ApiError(409, 'changed', 'The sale changed. Check its status and try again.');
+  if ((results[0]?.meta.changes ?? 0) === 0)
+    throw new ApiError(409, 'changed', 'The sale changed. Check its status and try again.');
   return (await getSale(db, sale.shop_id, sale.id))!;
 }
 
-export async function markManual(ctx: SaleCtx, auth: Auth, sale: SaleRow, reason: string, ackPending: boolean): Promise<SaleRow> {
-  if (!MANUAL_ALLOWED.includes(sale.status)) throw new ApiError(409, 'not_allowed', 'This sale cannot be recorded as paid another way.');
+export async function markManual(
+  ctx: SaleCtx,
+  auth: Auth,
+  sale: SaleRow,
+  reason: string,
+  ackPending: boolean,
+): Promise<SaleRow> {
+  if (!MANUAL_ALLOWED.includes(sale.status))
+    throw new ApiError(409, 'not_allowed', 'This sale cannot be recorded as paid another way.');
   if (sale.status === 'pending' && !ackPending) {
-    throw new ApiError(422, 'ack_required', 'The prompt may still be on the customer\'s phone. Confirm they will not approve it.', 'ack_pending');
+    throw new ApiError(
+      422,
+      'ack_required',
+      "The prompt may still be on the customer's phone. Confirm they will not approve it.",
+      'ack_pending',
+    );
   }
-  if (await isDayClosed(ctx.db, sale.shop_id, sale.day)) throw new ApiError(409, 'day_closed', 'That day has been closed.');
+  if (await isDayClosed(ctx.db, sale.shop_id, sale.day))
+    throw new ApiError(409, 'day_closed', 'That day has been closed.');
   const now = ctx.now();
   const { db } = ctx;
   const results = await db.batch([
@@ -514,13 +656,17 @@ export async function markManual(ctx: SaleCtx, auth: Auth, sale: SaleRow, reason
       ipHash: ctx.ipHash,
     }),
   ]);
-  if ((results[0]?.meta.changes ?? 0) === 0) throw new ApiError(409, 'changed', 'The sale changed. Check its status and try again.');
+  if ((results[0]?.meta.changes ?? 0) === 0)
+    throw new ApiError(409, 'changed', 'The sale changed. Check its status and try again.');
   return (await getSale(db, sale.shop_id, sale.id))!;
 }
 
 export async function saleView(db: D1Database, sale: SaleRow, shop: ShopRow, now: number) {
   const attempt = await getAttempt(db, sale.id, sale.current_attempt);
-  const attendant = await db.prepare('SELECT id, name FROM users WHERE id = ?').bind(sale.attendant_id).first<{ id: string; name: string }>();
+  const attendant = await db
+    .prepare('SELECT id, name FROM users WHERE id = ?')
+    .bind(sale.attendant_id)
+    .first<{ id: string; name: string }>();
   const flags = parseFlags(sale.flags);
   return {
     id: sale.id,
@@ -533,7 +679,11 @@ export async function saleView(db: D1Database, sale: SaleRow, shop: ShopRow, now
     result_desc: attempt?.result_desc ?? null,
     receipt: sale.status === 'succeeded' ? sale.receipt : null,
     flags,
-    attention: needsAttention({ status: sale.status, flags, created_at: sale.created_at }, attempt?.expires_at ?? null, now),
+    attention: needsAttention(
+      { status: sale.status, flags, created_at: sale.created_at },
+      attempt?.expires_at ?? null,
+      now,
+    ),
     attempt: sale.current_attempt,
     expires_at: attempt?.expires_at ? new Date(attempt.expires_at).toISOString() : null,
     created_at: new Date(sale.created_at).toISOString(),
@@ -543,7 +693,14 @@ export async function saleView(db: D1Database, sale: SaleRow, shop: ShopRow, now
     manual_reason: sale.manual_reason,
     actions: allowedActions(sale.status),
     retry_needs_warning: sale.status === 'timed_out',
-    fallback: shop.fallback_kind && shop.fallback_number ? { kind: shop.fallback_kind, number: shop.fallback_number, account: shop.fallback_account } : null,
+    fallback:
+      shop.fallback_kind && shop.fallback_number
+        ? {
+            kind: shop.fallback_kind,
+            number: shop.fallback_number,
+            account: shop.fallback_account,
+          }
+        : null,
   };
 }
 

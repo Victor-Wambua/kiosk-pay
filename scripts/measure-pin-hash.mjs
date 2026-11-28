@@ -7,7 +7,8 @@ const salt = crypto.getRandomValues(new Uint8Array(16));
 const key = await crypto.subtle.importKey('raw', enc.encode('pepper-mac-of-123456'), 'PBKDF2', false, ['deriveBits']);
 for (const iterations of counts) {
   // warm up
-  for (let i = 0; i < 3; i++) await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
+  for (let i = 0; i < 3; i++)
+    await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
   const runs = 30;
   const times = [];
   for (let i = 0; i < runs; i++) {

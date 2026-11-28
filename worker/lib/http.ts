@@ -13,7 +13,13 @@ export class ApiError extends Error {
 }
 
 export function errorBody(e: ApiError) {
-  return { error: { code: e.code, message: e.message, ...(e.field ? { field: e.field } : {}) } };
+  return {
+    error: {
+      code: e.code,
+      message: e.message,
+      ...(e.field ? { field: e.field } : {}),
+    },
+  };
 }
 
 export async function readJson(req: Request): Promise<Record<string, unknown>> {
@@ -23,11 +29,16 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
   } catch {
     throw new ApiError(400, 'invalid_json', 'Body is not JSON.');
   }
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_json', 'Body must be an object.');
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    throw new ApiError(400, 'invalid_json', 'Body must be an object.');
   return body as Record<string, unknown>;
 }
 
-export function str(body: Record<string, unknown>, name: string, opts: { min?: number; max?: number; optional?: boolean } = {}): string {
+export function str(
+  body: Record<string, unknown>,
+  name: string,
+  opts: { min?: number; max?: number; optional?: boolean } = {},
+): string {
   const v = body[name];
   if (v === undefined || v === null || v === '') {
     if (opts.optional) return '';
@@ -36,7 +47,12 @@ export function str(body: Record<string, unknown>, name: string, opts: { min?: n
   if (typeof v !== 'string') throw new ApiError(422, 'validation_error', `${name} must be text.`, name);
   const t = v.trim();
   if (t.length < (opts.min ?? 1) || t.length > (opts.max ?? 200))
-    throw new ApiError(422, 'validation_error', `${name} must be ${opts.min ?? 1}-${opts.max ?? 200} characters.`, name);
+    throw new ApiError(
+      422,
+      'validation_error',
+      `${name} must be ${opts.min ?? 1}-${opts.max ?? 200} characters.`,
+      name,
+    );
   return t;
 }
 

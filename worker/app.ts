@@ -19,7 +19,15 @@ export function buildApp(deps: Deps) {
     }
     // Never return internals. Log only the error name and message (no request bodies: they can hold numbers).
     console.error('internal_error', err instanceof Error ? `${err.name}: ${err.message}` : 'unknown');
-    return c.json({ error: { code: 'internal_error', message: 'Something went wrong. Try again.' } }, 500);
+    return c.json(
+      {
+        error: {
+          code: 'internal_error',
+          message: 'Something went wrong. Try again.',
+        },
+      },
+      500,
+    );
   });
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'No such route.' } }, 404));
@@ -31,13 +39,15 @@ export function buildApp(deps: Deps) {
     c.header('Cache-Control', 'no-store');
     c.header('X-Content-Type-Options', 'nosniff');
     if (c.req.path === '/api/health') return next();
-    if (cfg.problems.length > 0) throw new ApiError(503, 'not_configured', 'This deployment is missing required settings.');
+    if (cfg.problems.length > 0)
+      throw new ApiError(503, 'not_configured', 'This deployment is missing required settings.');
     const ip = c.req.header('CF-Connecting-IP') ?? 'local';
     c.set('ipHash', (await sha256Hex(`${cfg.dataSecret}:ip:${ip}`)).slice(0, 32));
     // Cross-site requests are refused outright (the cookie is also SameSite=Strict).
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       const origin = c.req.header('Origin');
-      if (origin && origin !== new URL(c.req.url).origin) throw new ApiError(403, 'bad_origin', 'Cross-site request refused.');
+      if (origin && origin !== new URL(c.req.url).origin)
+        throw new ApiError(403, 'bad_origin', 'Cross-site request refused.');
     }
     await next();
   });

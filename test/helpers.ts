@@ -32,14 +32,18 @@ export async function createShop(opts: { max?: number; confirmAbove?: number } =
   ];
   const stmts = [
     db
-      .prepare("INSERT INTO shops (id, name, fallback_kind, fallback_number, max_sale_kes, confirm_above_kes, created_at) VALUES (?, ?, 'till', '123456', ?, ?, ?)")
+      .prepare(
+        "INSERT INTO shops (id, name, fallback_kind, fallback_number, max_sale_kes, confirm_above_kes, created_at) VALUES (?, ?, 'till', '123456', ?, ?, ?)",
+      )
       .bind(shopId, `Test Kiosk ${tag}`, opts.max ?? 50000, opts.confirmAbove ?? 5000, NOON),
   ];
   for (const u of users) {
     const h = await hashPin(pepper, u.pin, 1000); // fewer iterations keep the suite fast; verify reads the stored count
     stmts.push(
       db
-        .prepare('INSERT INTO users (id, shop_id, name, role, pin_hash, pin_salt, pin_iterations, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .prepare(
+          'INSERT INTO users (id, shop_id, name, role, pin_hash, pin_salt, pin_iterations, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        )
         .bind(u.id, shopId, u.name, u.role, h.hash, h.salt, h.iterations, NOON),
     );
   }
@@ -61,7 +65,14 @@ export interface Harness {
   client(ip?: string): Client;
 }
 
-export function harness(opts: { env?: Partial<Env>; stub?: StubOptions; gateway?: GatewayClient; start?: number } = {}): Harness {
+export function harness(
+  opts: {
+    env?: Partial<Env>;
+    stub?: StubOptions;
+    gateway?: GatewayClient;
+    start?: number;
+  } = {},
+): Harness {
   const clock = { now: opts.start ?? NOON };
   const stub = createStubGateway({ now: () => clock.now, ...opts.stub });
   const gw = opts.gateway ?? stub.client;
@@ -89,13 +100,20 @@ export class Client {
   ) {}
 
   async raw(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
-    const hdrs: Record<string, string> = { 'CF-Connecting-IP': this.ip, ...headers };
+    const hdrs: Record<string, string> = {
+      'CF-Connecting-IP': this.ip,
+      ...headers,
+    };
     if (this.cookies.size) hdrs.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
     if (body !== undefined) hdrs['Content-Type'] = 'application/json';
     if (method !== 'GET' && this.csrf && !('X-CSRF-Token' in headers)) hdrs['X-CSRF-Token'] = this.csrf;
     const res = await this.h.app.request(
       `http://kiosk.test${path}`,
-      { method, headers: hdrs, body: body === undefined ? undefined : JSON.stringify(body) },
+      {
+        method,
+        headers: hdrs,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      },
       this.h.env,
     );
     for (const sc of res.headers.getSetCookie()) {
@@ -109,7 +127,12 @@ export class Client {
     return res;
   }
 
-  async json<T = any>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: T; res: Response }> {
+  async json<T = any>(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<{ status: number; body: T; res: Response }> {
     const res = await this.raw(method, path, body, headers);
     const text = await res.text();
     return { status: res.status, body: text ? JSON.parse(text) : null, res };
@@ -133,7 +156,16 @@ export function key(n: number | string = Math.random().toString(36).slice(2)): s
 export async function insertSale(
   shopId: string,
   attendantId: string,
-  s: { amount: number; status: string; at: number; day: string; flags?: string[]; ref?: string; receipt?: string; manualReason?: string },
+  s: {
+    amount: number;
+    status: string;
+    at: number;
+    day: string;
+    flags?: string[];
+    ref?: string;
+    receipt?: string;
+    manualReason?: string;
+  },
 ): Promise<string> {
   const id = `sale_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
   await env.DB.prepare(

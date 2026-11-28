@@ -35,7 +35,14 @@ export interface StubOptions {
 }
 
 interface Stored {
-  payment: { id: string; reference: string; amount: number; phone: string; created: number; scenario: string };
+  payment: {
+    id: string;
+    reference: string;
+    amount: number;
+    phone: string;
+    created: number;
+    scenario: string;
+  };
   idemKey: string;
   bodyKey: string;
 }
@@ -93,9 +100,19 @@ export function createStubGateway(opts: StubOptions = {}): StubGateway {
     const success = (confirm: number): GatewayPayment => {
       if (t < callbackMs) return base;
       // Callback received; the gateway holds it as pending until its STK Query agrees.
-      if (t < callbackMs + confirm) return { ...base, mpesa_receipt: receipt, updated_at: iso(p.created + callbackMs) };
+      if (t < callbackMs + confirm)
+        return {
+          ...base,
+          mpesa_receipt: receipt,
+          updated_at: iso(p.created + callbackMs),
+        };
       return settle(
-        { status: 'succeeded', result_code: 0, result_desc: 'The service request is processed successfully.', mpesa_receipt: receipt },
+        {
+          status: 'succeeded',
+          result_code: 0,
+          result_desc: 'The service request is processed successfully.',
+          mpesa_receipt: receipt,
+        },
         callbackMs + confirm,
       );
     };
@@ -116,21 +133,56 @@ export function createStubGateway(opts: StubOptions = {}): StubGateway {
       case 'callback_then_query_disagree':
         return t < callbackMs
           ? base
-          : settle({ status: 'needs_review', result_code: 1, result_desc: 'Query disagreed with callback', flags: ['callback_query_mismatch'] }, callbackMs);
+          : settle(
+              {
+                status: 'needs_review',
+                result_code: 1,
+                result_desc: 'Query disagreed with callback',
+                flags: ['callback_query_mismatch'],
+              },
+              callbackMs,
+            );
       case 'timeout_no_callback':
         return t < timeoutMs
           ? base
-          : settle({ status: 'timed_out', result_code: 1037, result_desc: 'No response from user. (illustrative)', flags: ['no_result_before_deadline'] }, timeoutMs);
+          : settle(
+              {
+                status: 'timed_out',
+                result_code: 1037,
+                result_desc: 'No response from user. (illustrative)',
+                flags: ['no_result_before_deadline'],
+              },
+              timeoutMs,
+            );
       case 'late_success':
         if (t < timeoutMs) return base;
         if (t < timeoutMs + lateMs)
-          return settle({ status: 'timed_out', result_code: 1037, result_desc: 'No response from user. (illustrative)', flags: ['no_result_before_deadline'] }, timeoutMs);
+          return settle(
+            {
+              status: 'timed_out',
+              result_code: 1037,
+              result_desc: 'No response from user. (illustrative)',
+              flags: ['no_result_before_deadline'],
+            },
+            timeoutMs,
+          );
         return settle(
-          { status: 'needs_review', result_code: 0, mpesa_receipt: receipt, flags: ['no_result_before_deadline', 'late_success'] },
+          {
+            status: 'needs_review',
+            result_code: 0,
+            mpesa_receipt: receipt,
+            flags: ['no_result_before_deadline', 'late_success'],
+          },
           timeoutMs + lateMs,
         );
       case 'push_failed':
-        return settle({ status: 'failed', result_desc: 'The push was not accepted. (illustrative)' }, 0);
+        return settle(
+          {
+            status: 'failed',
+            result_desc: 'The push was not accepted. (illustrative)',
+          },
+          0,
+        );
       case 'push_unknown':
         return settle({ status: 'needs_review', flags: ['push_outcome_unknown'] }, 0);
       default:
@@ -138,7 +190,12 @@ export function createStubGateway(opts: StubOptions = {}): StubGateway {
     }
   };
 
-  const reject = (httpStatus: number, code: string, message: string): GatewayResponse => ({ kind: 'rejected', httpStatus, code, message });
+  const reject = (httpStatus: number, code: string, message: string): GatewayResponse => ({
+    kind: 'rejected',
+    httpStatus,
+    code,
+    message,
+  });
 
   const client: GatewayClient = {
     async createPayment(body: CreatePaymentBody, idemKey: string): Promise<GatewayResponse> {
@@ -146,18 +203,27 @@ export function createStubGateway(opts: StubOptions = {}): StubGateway {
         failCreates.n--;
         return { kind: 'unavailable', reason: 'network' };
       }
-      if (!/^[\x21-\x7e]{8,128}$/.test(idemKey)) return reject(400, 'validation_error', 'Idempotency-Key is malformed.');
-      const bodyKey = JSON.stringify([body.amount, body.phone, body.reference, body.description ?? null, body.scenario ?? null]);
+      if (!/^[\x21-\x7e]{8,128}$/.test(idemKey))
+        return reject(400, 'validation_error', 'Idempotency-Key is malformed.');
+      const bodyKey = JSON.stringify([
+        body.amount,
+        body.phone,
+        body.reference,
+        body.description ?? null,
+        body.scenario ?? null,
+      ]);
       const seen = byKey.get(idemKey);
       if (seen) {
-        if (seen.bodyKey !== bodyKey) return reject(409, 'idempotency_conflict', 'Same Idempotency-Key, different body.');
+        if (seen.bodyKey !== bodyKey)
+          return reject(409, 'idempotency_conflict', 'Same Idempotency-Key, different body.');
         return { kind: 'payment', httpStatus: 200, payment: view(seen) };
       }
       if (!Number.isInteger(body.amount) || body.amount < 1 || body.amount > 150_000)
         return reject(422, 'validation_error', 'amount must be an integer from 1 to 150000.');
       const m = /^(?:0|\+?254)([17]\d{8})$/.exec(body.phone);
       if (!m) return reject(422, 'validation_error', 'phone must be a Kenyan mobile number.');
-      if (!/^[A-Za-z0-9._:-]{1,64}$/.test(body.reference)) return reject(422, 'validation_error', 'reference is invalid.');
+      if (!/^[A-Za-z0-9._:-]{1,64}$/.test(body.reference))
+        return reject(422, 'validation_error', 'reference is invalid.');
       const scenario = body.scenario ?? opts.defaultScenario ?? 'success';
       if (!STUB_SCENARIOS.includes(scenario)) return reject(422, 'validation_error', 'unknown scenario.');
       for (const s of byId.values()) {

@@ -39,13 +39,17 @@ export function dashboardRoutes() {
     const { auth, deps } = c.var;
     const end = dayParam(c.req.query('end'), deps.now());
     const mine = c.req.query('scope') === 'mine';
-    return c.json({ data: await weekInsights(c.env.DB, auth.shop.id, end, mine ? auth.user.id : undefined) });
+    return c.json({
+      data: await weekInsights(c.env.DB, auth.shop.id, end, mine ? auth.user.id : undefined),
+    });
   });
 
   r.get('/days/:day/close', async (c) => {
     const { auth, deps } = c.var;
     const day = dayParam(c.req.param('day'), deps.now());
-    return c.json({ data: await closeView(c.env.DB, auth.shop.id, day, deps.now()) });
+    return c.json({
+      data: await closeView(c.env.DB, auth.shop.id, day, deps.now()),
+    });
   });
 
   r.post('/days/:day/close', async (c) => {

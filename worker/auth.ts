@@ -30,7 +30,13 @@ export async function parseToken(cfg: Config, token: string | undefined): Promis
 }
 
 function cookieOpts(maxAgeSeconds: number, httpOnly: boolean) {
-  return { path: '/', httpOnly, secure: true, sameSite: 'Strict' as const, maxAge: maxAgeSeconds };
+  return {
+    path: '/',
+    httpOnly,
+    secure: true,
+    sameSite: 'Strict' as const,
+    maxAge: maxAgeSeconds,
+  };
 }
 
 export interface LoginResult {
@@ -50,11 +56,21 @@ export async function checkPin(
   const now = deps.now();
   if (user.locked_until > now) {
     const retryAfter = Math.ceil((user.locked_until - now) / 1000);
-    throw new ApiError(429, 'locked', `Too many wrong PINs. Try again in ${retryAfter} seconds.`, undefined, retryAfter);
+    throw new ApiError(
+      429,
+      'locked',
+      `Too many wrong PINs. Try again in ${retryAfter} seconds.`,
+      undefined,
+      retryAfter,
+    );
   }
   let ok = false;
   if (user.pin_hash && user.pin_salt && user.pin_iterations) {
-    ok = await verifyPin(cfg.pinPepper, pin, { hash: user.pin_hash, salt: user.pin_salt, iterations: user.pin_iterations });
+    ok = await verifyPin(cfg.pinPepper, pin, {
+      hash: user.pin_hash,
+      salt: user.pin_salt,
+      iterations: user.pin_iterations,
+    });
   } else if (cfg.demoMode && DEMO_PINS[user.id]) {
     // Demo seed: no hash yet. Compare with the published demo PIN and store a proper hash on success.
     ok = timingSafeEqual(pin, DEMO_PINS[user.id]!);
@@ -74,23 +90,38 @@ export async function checkPin(
   const failed = user.failed_count + 1;
   const lockMs = lockoutMs(failed);
   const stmts = [
-    db.prepare('UPDATE users SET failed_count = ?, locked_until = ? WHERE id = ?').bind(failed, lockMs ? now + lockMs : 0, user.id),
+    db
+      .prepare('UPDATE users SET failed_count = ?, locked_until = ? WHERE id = ?')
+      .bind(failed, lockMs ? now + lockMs : 0, user.id),
     hitStmt(db, `login-fail-ip:${c.var.ipHash}`, now),
     auditStmt(db, now, {
       shopId: user.shop_id,
       actorId: user.id,
       action: lockMs ? 'login_locked' : `${purpose}_failed`,
       subject: user.id,
-      detail: { failed_count: failed, ...(lockMs ? { locked_seconds: lockMs / 1000 } : {}) },
+      detail: {
+        failed_count: failed,
+        ...(lockMs ? { locked_seconds: lockMs / 1000 } : {}),
+      },
       ipHash: c.var.ipHash,
     }),
   ];
   await db.batch(stmts);
   if (lockMs) {
-    throw new ApiError(429, 'locked', `Too many wrong PINs. Try again in ${lockMs / 1000} seconds.`, undefined, lockMs / 1000);
+    throw new ApiError(
+      429,
+      'locked',
+      `Too many wrong PINs. Try again in ${lockMs / 1000} seconds.`,
+      undefined,
+      lockMs / 1000,
+    );
   }
   const left = LIMITS.userFailuresBeforeLock - failed;
-  throw new ApiError(401, 'wrong_pin', `Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left before a short lockout.`);
+  throw new ApiError(
+    401,
+    'wrong_pin',
+    `Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left before a short lockout.`,
+  );
 }
 
 export async function assertAddressAllowed(c: Context<AppEnv>): Promise<void> {
@@ -99,7 +130,13 @@ export async function assertAddressAllowed(c: Context<AppEnv>): Promise<void> {
   const { count, oldest } = await countSince(c.env.DB, `login-fail-ip:${c.var.ipHash}`, now - windowMs);
   if (count >= max) {
     const retryAfter = Math.max(1, Math.ceil(((oldest ?? now) + windowMs - now) / 1000));
-    throw new ApiError(429, 'rate_limited', 'Too many failed sign-ins from this device. Wait and try again.', undefined, retryAfter);
+    throw new ApiError(
+      429,
+      'rate_limited',
+      'Too many failed sign-ins from this device. Wait and try again.',
+      undefined,
+      retryAfter,
+    );
   }
 }
 
@@ -118,9 +155,17 @@ export async function login(c: Context<AppEnv>, userId: string, pin: string): Pr
   const csrf = toHex(randomBytes(24));
   await db.batch([
     db
-      .prepare('INSERT INTO sessions (id, user_id, csrf_hash, created_at, expires_at, last_active_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .prepare(
+        'INSERT INTO sessions (id, user_id, csrf_hash, created_at, expires_at, last_active_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
       .bind(sid, user.id, await sha256Hex(csrf), now, now + SESSION_TTL_MS, now),
-    auditStmt(db, now, { shopId: user.shop_id, actorId: user.id, action: 'login', subject: user.id, ipHash: c.var.ipHash }),
+    auditStmt(db, now, {
+      shopId: user.shop_id,
+      actorId: user.id,
+      action: 'login',
+      subject: user.id,
+      ipHash: c.var.ipHash,
+    }),
   ]);
   setCookie(c, SESSION_COOKIE, await sessionToken(c.var.cfg, sid), cookieOpts(SESSION_TTL_MS / 1000, true));
   setCookie(c, CSRF_COOKIE, csrf, cookieOpts(SESSION_TTL_MS / 1000, false));
@@ -189,7 +234,9 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   c.set('auth', state.auth);
   if (c.req.header('X-Background') !== '1' && !state.locked) {
-    await c.env.DB.prepare('UPDATE sessions SET last_active_at = ? WHERE id = ?').bind(c.var.deps.now(), state.auth.sessionId).run();
+    await c.env.DB.prepare('UPDATE sessions SET last_active_at = ? WHERE id = ?')
+      .bind(c.var.deps.now(), state.auth.sessionId)
+      .run();
   }
   await next();
 };

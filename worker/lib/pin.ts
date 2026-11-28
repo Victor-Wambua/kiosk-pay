@@ -31,7 +31,11 @@ export interface PinHash {
 
 export async function hashPin(pepper: string, pin: string, iterations = PIN_ITERATIONS): Promise<PinHash> {
   const salt = randomBytes(16);
-  return { hash: await derive(pepper, pin, salt, iterations), salt: toB64(salt), iterations };
+  return {
+    hash: await derive(pepper, pin, salt, iterations),
+    salt: toB64(salt),
+    iterations,
+  };
 }
 
 export async function verifyPin(pepper: string, pin: string, stored: PinHash): Promise<boolean> {

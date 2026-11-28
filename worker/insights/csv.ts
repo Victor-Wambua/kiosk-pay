@@ -20,7 +20,18 @@ export interface ExportRow {
   manual_reason: string | null;
 }
 
-export const CSV_HEADER = ['date', 'time_nairobi', 'ref', 'attendant', 'amount_kes', 'status', 'verified_by_gateway', 'receipt', 'customer_masked', 'manual_reason'];
+export const CSV_HEADER = [
+  'date',
+  'time_nairobi',
+  'ref',
+  'attendant',
+  'amount_kes',
+  'status',
+  'verified_by_gateway',
+  'receipt',
+  'customer_masked',
+  'manual_reason',
+];
 
 /** Phone numbers are only ever the stored masked copy; the full number is not available to this code. */
 export function toCsv(rows: ExportRow[]): string {

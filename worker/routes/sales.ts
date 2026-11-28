@@ -5,11 +5,27 @@ import { MOCK_SCENARIOS } from '../gateway/types';
 import { auditStmt } from '../lib/audit';
 import { hashPhone } from '../lib/crypto';
 import { ApiError, clientKey, readJson, str } from '../lib/http';
-import { createSale, getSale, markManual, progressSale, retrySale, saleView, voidSale, type SaleCtx, type SaleRow } from '../sales/service';
+import {
+  createSale,
+  getSale,
+  markManual,
+  progressSale,
+  retrySale,
+  saleView,
+  voidSale,
+  type SaleCtx,
+  type SaleRow,
+} from '../sales/service';
 import type { AppEnv } from '../types';
 
 export function saleCtx(c: Context<AppEnv>): SaleCtx {
-  return { db: c.env.DB, cfg: c.var.cfg, gateway: c.var.deps.gateway(c.var.cfg), now: c.var.deps.now, ipHash: c.var.ipHash };
+  return {
+    db: c.env.DB,
+    cfg: c.var.cfg,
+    gateway: c.var.deps.gateway(c.var.cfg),
+    now: c.var.deps.now,
+    ipHash: c.var.ipHash,
+  };
 }
 
 /** Attendants see their own sales; the owner sees every sale in the shop. */
@@ -22,7 +38,17 @@ async function loadVisibleSale(c: Context<AppEnv>, id: string): Promise<SaleRow>
   return sale;
 }
 
-const STATUSES = ['requesting', 'pending', 'succeeded', 'failed', 'cancelled', 'timed_out', 'needs_review', 'voided', 'manual'];
+const STATUSES = [
+  'requesting',
+  'pending',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'timed_out',
+  'needs_review',
+  'voided',
+  'manual',
+];
 
 export function saleRoutes() {
   const r = new Hono<AppEnv>();
@@ -58,13 +84,17 @@ export function saleRoutes() {
     )
       .bind(auth.shop.id, auth.user.id, now - 30 * 60_000)
       .first<SaleRow>();
-    return c.json({ data: sale ? await saleView(c.env.DB, sale, auth.shop, now) : null });
+    return c.json({
+      data: sale ? await saleView(c.env.DB, sale, auth.shop, now) : null,
+    });
   });
 
   r.get('/sales/:id', async (c) => {
     const sale = await loadVisibleSale(c, c.req.param('id'));
     const fresh = await progressSale(saleCtx(c), sale);
-    return c.json({ data: await saleView(c.env.DB, fresh, c.var.auth.shop, c.var.deps.now()) });
+    return c.json({
+      data: await saleView(c.env.DB, fresh, c.var.auth.shop, c.var.deps.now()),
+    });
   });
 
   r.get('/sales', async (c) => {
@@ -93,7 +123,17 @@ export function saleRoutes() {
        FROM sales s JOIN users u ON u.id = s.attendant_id WHERE ${where.join(' AND ')} ORDER BY s.created_at DESC LIMIT 300`,
     )
       .bind(...args)
-      .all<{ id: string; ref: string; amount: number; phone_masked: string; status: string; confirming: number; created_at: number; flags: string; attendant_name: string }>();
+      .all<{
+        id: string;
+        ref: string;
+        amount: number;
+        phone_masked: string;
+        status: string;
+        confirming: number;
+        created_at: number;
+        flags: string;
+        attendant_name: string;
+      }>();
     return c.json({
       data: rows.results.map((s) => ({
         id: s.id,
@@ -112,7 +152,9 @@ export function saleRoutes() {
     const body = await readJson(c.req.raw);
     const sale = await loadVisibleSale(c, c.req.param('id'));
     const next = await retrySale(saleCtx(c), c.var.auth, sale, clientKey(body, 'retry_key'));
-    return c.json({ data: await saleView(c.env.DB, next, c.var.auth.shop, c.var.deps.now()) });
+    return c.json({
+      data: await saleView(c.env.DB, next, c.var.auth.shop, c.var.deps.now()),
+    });
   });
 
   r.post('/sales/:id/void', async (c) => {
@@ -120,7 +162,9 @@ export function saleRoutes() {
     const sale = await loadVisibleSale(c, c.req.param('id'));
     const reason = str(body, 'reason', { optional: true, max: 120 });
     const next = await voidSale(saleCtx(c), c.var.auth, sale, reason);
-    return c.json({ data: await saleView(c.env.DB, next, c.var.auth.shop, c.var.deps.now()) });
+    return c.json({
+      data: await saleView(c.env.DB, next, c.var.auth.shop, c.var.deps.now()),
+    });
   });
 
   r.post('/sales/:id/manual', async (c) => {
@@ -128,7 +172,9 @@ export function saleRoutes() {
     const sale = await loadVisibleSale(c, c.req.param('id'));
     const reason = str(body, 'reason', { min: 3, max: 120 });
     const next = await markManual(saleCtx(c), c.var.auth, sale, reason, body.ack_pending === true);
-    return c.json({ data: await saleView(c.env.DB, next, c.var.auth.shop, c.var.deps.now()) });
+    return c.json({
+      data: await saleView(c.env.DB, next, c.var.auth.shop, c.var.deps.now()),
+    });
   });
 
   // Saved customers (opt-in). Only masked numbers ever leave the server.
@@ -138,7 +184,13 @@ export function saleRoutes() {
     )
       .bind(c.var.auth.shop.id)
       .all<{ id: string; phone_masked: string; last_used_at: number }>();
-    return c.json({ data: rows.results.map((r) => ({ id: r.id, phone_masked: r.phone_masked, last_used_at: new Date(r.last_used_at).toISOString() })) });
+    return c.json({
+      data: rows.results.map((r) => ({
+        id: r.id,
+        phone_masked: r.phone_masked,
+        last_used_at: new Date(r.last_used_at).toISOString(),
+      })),
+    });
   });
 
   r.delete('/customers/:id', async (c) => {
@@ -148,7 +200,13 @@ export function saleRoutes() {
     const now = deps.now();
     const res = await db.batch([
       db.prepare('DELETE FROM saved_customers WHERE id = ? AND shop_id = ?').bind(id, auth.shop.id),
-      auditStmt(db, now, { shopId: auth.shop.id, actorId: auth.user.id, action: 'customer_deleted', subject: id, ipHash: c.var.ipHash }),
+      auditStmt(db, now, {
+        shopId: auth.shop.id,
+        actorId: auth.user.id,
+        action: 'customer_deleted',
+        subject: id,
+        ipHash: c.var.ipHash,
+      }),
     ]);
     if ((res[0]?.meta.changes ?? 0) === 0) throw new ApiError(404, 'not_found', 'No such saved customer.');
     return c.json({ data: { deleted: true } });
@@ -167,9 +225,16 @@ export function saleRoutes() {
       db.prepare('DELETE FROM saved_customers WHERE shop_id = ? AND phone_hash = ?').bind(auth.shop.id, hash),
       // Also drop the short-lived encrypted copy on this attendant's unfinished sales for that number.
       db
-        .prepare("UPDATE sales SET phone_enc = NULL WHERE shop_id = ? AND phone_hash = ? AND status NOT IN ('requesting', 'pending')")
+        .prepare(
+          "UPDATE sales SET phone_enc = NULL WHERE shop_id = ? AND phone_hash = ? AND status NOT IN ('requesting', 'pending')",
+        )
         .bind(auth.shop.id, hash),
-      auditStmt(db, now, { shopId: auth.shop.id, actorId: auth.user.id, action: 'customer_forgotten', ipHash: c.var.ipHash }),
+      auditStmt(db, now, {
+        shopId: auth.shop.id,
+        actorId: auth.user.id,
+        action: 'customer_forgotten',
+        ipHash: c.var.ipHash,
+      }),
     ]);
     return c.json({ data: { deleted: (res[0]?.meta.changes ?? 0) > 0 } });
   });

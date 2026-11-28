@@ -13,7 +13,13 @@ import { publicShop } from '../views';
 function pinFrom(body: Record<string, unknown>): string {
   const pin = body.pin;
   if (!isValidPin(pin)) throw new ApiError(422, 'validation_error', 'PIN must be 6 digits.', 'pin');
-  if (isWeakPin(pin)) throw new ApiError(422, 'validation_error', 'That PIN is too easy to guess. Avoid repeats and runs like 123456.', 'pin');
+  if (isWeakPin(pin))
+    throw new ApiError(
+      422,
+      'validation_error',
+      'That PIN is too easy to guess. Avoid repeats and runs like 123456.',
+      'pin',
+    );
   return pin;
 }
 
@@ -49,24 +55,36 @@ export function ownerRoutes() {
         account = null;
       } else {
         const f = body.fallback as Record<string, unknown>;
-        if (f.kind !== 'till' && f.kind !== 'paybill') throw new ApiError(422, 'validation_error', 'Choose till or paybill.', 'fallback.kind');
+        if (f.kind !== 'till' && f.kind !== 'paybill')
+          throw new ApiError(422, 'validation_error', 'Choose till or paybill.', 'fallback.kind');
         kind = f.kind;
-        if (typeof f.number !== 'string' || !/^\d{5,7}$/.test(f.number)) throw new ApiError(422, 'validation_error', 'The till or paybill number is 5-7 digits.', 'fallback.number');
+        if (typeof f.number !== 'string' || !/^\d{5,7}$/.test(f.number))
+          throw new ApiError(422, 'validation_error', 'The till or paybill number is 5-7 digits.', 'fallback.number');
         number = f.number;
-        account = kind === 'paybill' && typeof f.account === 'string' && f.account.trim() ? f.account.trim().slice(0, 20) : null;
+        account =
+          kind === 'paybill' && typeof f.account === 'string' && f.account.trim()
+            ? f.account.trim().slice(0, 20)
+            : null;
       }
     }
     const now = deps.now();
     await db.batch([
       db
-        .prepare('UPDATE shops SET name = ?, max_sale_kes = ?, confirm_above_kes = ?, fallback_kind = ?, fallback_number = ?, fallback_account = ? WHERE id = ?')
+        .prepare(
+          'UPDATE shops SET name = ?, max_sale_kes = ?, confirm_above_kes = ?, fallback_kind = ?, fallback_number = ?, fallback_account = ? WHERE id = ?',
+        )
         .bind(name, max, confirm, kind, number, account, s.id),
       auditStmt(db, now, {
         shopId: s.id,
         actorId: auth.user.id,
         action: 'shop_updated',
         subject: s.id,
-        detail: { name, max_sale_kes: max, confirm_above_kes: confirm, fallback_kind: kind },
+        detail: {
+          name,
+          max_sale_kes: max,
+          confirm_above_kes: confirm,
+          fallback_kind: kind,
+        },
         ipHash: c.var.ipHash,
       }),
     ]);
@@ -79,10 +97,23 @@ export function ownerRoutes() {
       'SELECT id, name, role, active, locked_until, created_at FROM users WHERE shop_id = ? ORDER BY active DESC, role DESC, name',
     )
       .bind(c.var.auth.shop.id)
-      .all<{ id: string; name: string; role: string; active: number; locked_until: number; created_at: number }>();
+      .all<{
+        id: string;
+        name: string;
+        role: string;
+        active: number;
+        locked_until: number;
+        created_at: number;
+      }>();
     const now = c.var.deps.now();
     return c.json({
-      data: rows.results.map((u) => ({ id: u.id, name: u.name, role: u.role, active: u.active === 1, locked: u.locked_until > now })),
+      data: rows.results.map((u) => ({
+        id: u.id,
+        name: u.name,
+        role: u.role,
+        active: u.active === 1,
+        locked: u.locked_until > now,
+      })),
     });
   });
 
@@ -93,16 +124,28 @@ export function ownerRoutes() {
     const name = str(body, 'name', { max: 40 });
     const pin = pinFrom(body);
     const role = body.role === 'owner' ? 'owner' : 'attendant';
-    const dupe = await db.prepare('SELECT id FROM users WHERE shop_id = ? AND name = ?').bind(auth.shop.id, name).first();
+    const dupe = await db
+      .prepare('SELECT id FROM users WHERE shop_id = ? AND name = ?')
+      .bind(auth.shop.id, name)
+      .first();
     if (dupe) throw new ApiError(409, 'name_taken', 'Someone with that name already exists.', 'name');
     const h = await hashPin(cfg.pinPepper, pin);
     const id = randomId('usr');
     const now = deps.now();
     await db.batch([
       db
-        .prepare('INSERT INTO users (id, shop_id, name, role, pin_hash, pin_salt, pin_iterations, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .prepare(
+          'INSERT INTO users (id, shop_id, name, role, pin_hash, pin_salt, pin_iterations, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        )
         .bind(id, auth.shop.id, name, role, h.hash, h.salt, h.iterations, now),
-      auditStmt(db, now, { shopId: auth.shop.id, actorId: auth.user.id, action: 'user_added', subject: id, detail: { role }, ipHash: c.var.ipHash }),
+      auditStmt(db, now, {
+        shopId: auth.shop.id,
+        actorId: auth.user.id,
+        action: 'user_added',
+        subject: id,
+        detail: { role },
+        ipHash: c.var.ipHash,
+      }),
     ]);
     return c.json({ data: { id, name, role, active: true, locked: false } }, 201);
   });
@@ -113,11 +156,15 @@ export function ownerRoutes() {
     const db = c.env.DB;
     const id = c.req.param('id');
     const body = await readJson(c.req.raw);
-    const user = await db.prepare('SELECT * FROM users WHERE id = ? AND shop_id = ?').bind(id, auth.shop.id).first<UserRow>();
+    const user = await db
+      .prepare('SELECT * FROM users WHERE id = ? AND shop_id = ?')
+      .bind(id, auth.shop.id)
+      .first<UserRow>();
     if (!user) throw new ApiError(404, 'not_found', 'No such person.');
     const now = deps.now();
     const stmts: D1PreparedStatement[] = [];
-    const role = body.role === undefined ? user.role : body.role === 'owner' || body.role === 'attendant' ? body.role : null;
+    const role =
+      body.role === undefined ? user.role : body.role === 'owner' || body.role === 'attendant' ? body.role : null;
     if (role === null) throw new ApiError(422, 'validation_error', 'role is owner or attendant.', 'role');
     const active = body.active === undefined ? user.active === 1 : body.active === true;
     if ((role !== 'owner' || !active) && user.role === 'owner') {
@@ -130,41 +177,83 @@ export function ownerRoutes() {
     if (role !== user.role) {
       stmts.push(
         db.prepare('UPDATE users SET role = ? WHERE id = ?').bind(role, id),
-        auditStmt(db, now, { shopId: auth.shop.id, actorId: auth.user.id, action: 'role_changed', subject: id, detail: { from: user.role, to: role }, ipHash: c.var.ipHash }),
+        auditStmt(db, now, {
+          shopId: auth.shop.id,
+          actorId: auth.user.id,
+          action: 'role_changed',
+          subject: id,
+          detail: { from: user.role, to: role },
+          ipHash: c.var.ipHash,
+        }),
       );
     }
     if (active !== (user.active === 1)) {
       stmts.push(
         db.prepare('UPDATE users SET active = ? WHERE id = ?').bind(active ? 1 : 0, id),
-        auditStmt(db, now, { shopId: auth.shop.id, actorId: auth.user.id, action: active ? 'user_reactivated' : 'user_deactivated', subject: id, ipHash: c.var.ipHash }),
+        auditStmt(db, now, {
+          shopId: auth.shop.id,
+          actorId: auth.user.id,
+          action: active ? 'user_reactivated' : 'user_deactivated',
+          subject: id,
+          ipHash: c.var.ipHash,
+        }),
       );
     }
     if (body.pin !== undefined) {
       const h = await hashPin(cfg.pinPepper, pinFrom(body));
       stmts.push(
-        db.prepare('UPDATE users SET pin_hash = ?, pin_salt = ?, pin_iterations = ?, failed_count = 0, locked_until = 0 WHERE id = ?').bind(h.hash, h.salt, h.iterations, id),
-        auditStmt(db, now, { shopId: auth.shop.id, actorId: auth.user.id, action: 'pin_reset', subject: id, ipHash: c.var.ipHash }),
+        db
+          .prepare(
+            'UPDATE users SET pin_hash = ?, pin_salt = ?, pin_iterations = ?, failed_count = 0, locked_until = 0 WHERE id = ?',
+          )
+          .bind(h.hash, h.salt, h.iterations, id),
+        auditStmt(db, now, {
+          shopId: auth.shop.id,
+          actorId: auth.user.id,
+          action: 'pin_reset',
+          subject: id,
+          ipHash: c.var.ipHash,
+        }),
       );
     }
     if (body.unlock === true && user.locked_until > now) {
       stmts.push(
         db.prepare('UPDATE users SET failed_count = 0, locked_until = 0 WHERE id = ?').bind(id),
-        auditStmt(db, now, { shopId: auth.shop.id, actorId: auth.user.id, action: 'user_unlocked', subject: id, ipHash: c.var.ipHash }),
+        auditStmt(db, now, {
+          shopId: auth.shop.id,
+          actorId: auth.user.id,
+          action: 'user_unlocked',
+          subject: id,
+          ipHash: c.var.ipHash,
+        }),
       );
     }
     if (stmts.length === 0) throw new ApiError(422, 'validation_error', 'Nothing to change.');
     // Any change to a person's access ends their sessions (except the owner's own current one).
-    stmts.push(db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id != ?').bind(now, id, auth.sessionId));
+    stmts.push(
+      db
+        .prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id != ?')
+        .bind(now, id, auth.sessionId),
+    );
     await db.batch(stmts);
     const u = (await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>())!;
-    return c.json({ data: { id: u.id, name: u.name, role: u.role, active: u.active === 1, locked: u.locked_until > now } });
+    return c.json({
+      data: {
+        id: u.id,
+        name: u.name,
+        role: u.role,
+        active: u.active === 1,
+        locked: u.locked_until > now,
+      },
+    });
   });
 
   r.get('/export.csv', requireOwner, async (c) => {
     const { auth, deps } = c.var;
     const from = c.req.query('from') ?? '';
     const to = c.req.query('to') ?? '';
-    if (!isValidDate(from) || !isValidDate(to) || from > to) throw new ApiError(400, 'validation_error', 'Give from and to as YYYY-MM-DD, from first.');
+    if (!isValidDate(from) || !isValidDate(to) || from > to)
+      throw new ApiError(400, 'validation_error', 'Give from and to as YYYY-MM-DD, from first.');
     if (daysBetween(from, to) > 92) throw new ApiError(400, 'validation_error', 'Export at most 92 days at a time.');
     const db = c.env.DB;
     const rows = await db
@@ -174,7 +263,13 @@ export function ownerRoutes() {
       )
       .bind(auth.shop.id, from, to)
       .all<ExportRow>();
-    await auditStmt(db, deps.now(), { shopId: auth.shop.id, actorId: auth.user.id, action: 'export_csv', detail: { from, to, rows: rows.results.length }, ipHash: c.var.ipHash }).run();
+    await auditStmt(db, deps.now(), {
+      shopId: auth.shop.id,
+      actorId: auth.user.id,
+      action: 'export_csv',
+      detail: { from, to, rows: rows.results.length },
+      ipHash: c.var.ipHash,
+    }).run();
     return new Response(toCsv(rows.results), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
@@ -190,9 +285,23 @@ export function ownerRoutes() {
        LEFT JOIN users u ON u.id = a.actor_id WHERE a.shop_id = ? ORDER BY a.id DESC LIMIT 100`,
     )
       .bind(c.var.auth.shop.id)
-      .all<{ id: number; at: number; action: string; subject: string | null; detail: string; actor_name: string | null }>();
+      .all<{
+        id: number;
+        at: number;
+        action: string;
+        subject: string | null;
+        detail: string;
+        actor_name: string | null;
+      }>();
     return c.json({
-      data: rows.results.map((r) => ({ id: r.id, at: new Date(r.at).toISOString(), action: r.action, subject: r.subject, detail: JSON.parse(r.detail), actor_name: r.actor_name })),
+      data: rows.results.map((r) => ({
+        id: r.id,
+        at: new Date(r.at).toISOString(),
+        action: r.action,
+        subject: r.subject,
+        detail: JSON.parse(r.detail),
+        actor_name: r.actor_name,
+      })),
     });
   });
 

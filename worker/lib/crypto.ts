@@ -68,7 +68,12 @@ function aesKey(dataSecret: string): Promise<CryptoKey> {
     k = (async () => {
       const base = await crypto.subtle.importKey('raw', enc.encode(dataSecret), 'HKDF', false, ['deriveKey']);
       return crypto.subtle.deriveKey(
-        { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('kiosk-pay'), info: enc.encode('phone-encryption:v1') },
+        {
+          name: 'HKDF',
+          hash: 'SHA-256',
+          salt: enc.encode('kiosk-pay'),
+          info: enc.encode('phone-encryption:v1'),
+        },
         base,
         { name: 'AES-GCM', length: 256 },
         false,

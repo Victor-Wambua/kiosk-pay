@@ -11,7 +11,13 @@ export async function runCron(env: Env, deps: Deps): Promise<{ checked: number }
   if (cfg.problems.length > 0) return { checked: 0 };
   const db = env.DB;
   const now = deps.now();
-  const ctx: SaleCtx = { db, cfg, gateway: deps.gateway(cfg), now: deps.now, ipHash: 'cron' };
+  const ctx: SaleCtx = {
+    db,
+    cfg,
+    gateway: deps.gateway(cfg),
+    now: deps.now,
+    ipHash: 'cron',
+  };
   const open = await db
     .prepare(
       `SELECT * FROM payment_attempts WHERE status IN ('requesting', 'pending') AND last_checked_at < ?
@@ -35,9 +41,15 @@ export async function runCron(env: Env, deps: Deps): Promise<{ checked: number }
   }
   await db.batch([
     db.prepare('DELETE FROM rate_events WHERE at < ?').bind(now - 24 * 60 * 60_000),
-    db.prepare('DELETE FROM sessions WHERE expires_at < ? OR revoked_at < ?').bind(now - 24 * 60 * 60_000, now - 24 * 60 * 60_000),
+    db
+      .prepare('DELETE FROM sessions WHERE expires_at < ? OR revoked_at < ?')
+      .bind(now - 24 * 60 * 60_000, now - 24 * 60 * 60_000),
     // The encrypted number on a sale is only kept for retries: two hours at most.
-    db.prepare("UPDATE sales SET phone_enc = NULL WHERE phone_enc IS NOT NULL AND status NOT IN ('requesting', 'pending') AND updated_at < ?").bind(now - 2 * 60 * 60_000),
+    db
+      .prepare(
+        "UPDATE sales SET phone_enc = NULL WHERE phone_enc IS NOT NULL AND status NOT IN ('requesting', 'pending') AND updated_at < ?",
+      )
+      .bind(now - 2 * 60 * 60_000),
   ]);
   return { checked };
 }

@@ -3,7 +3,11 @@ export function hitStmt(db: D1Database, bucket: string, at: number): D1PreparedS
   return db.prepare('INSERT INTO rate_events (bucket, at) VALUES (?, ?)').bind(bucket, at);
 }
 
-export async function countSince(db: D1Database, bucket: string, since: number): Promise<{ count: number; oldest: number | null }> {
+export async function countSince(
+  db: D1Database,
+  bucket: string,
+  since: number,
+): Promise<{ count: number; oldest: number | null }> {
   const row = await db
     .prepare('SELECT COUNT(*) AS n, MIN(at) AS oldest FROM rate_events WHERE bucket = ? AND at >= ?')
     .bind(bucket, since)
