@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["web/src", "shared"]
+  "include": ["web/src", "shared", "test/sw-update.test.ts"]
 }

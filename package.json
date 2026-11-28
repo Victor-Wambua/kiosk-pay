@@ -23,7 +23,9 @@
     "check": "npm run lint && npm run typecheck && npm test",
     "predev": "node scripts/ensure-dev-vars.mjs",
     "measure:pin": "node scripts/measure-pin-hash.mjs",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "e2e:server": "node scripts/ensure-dev-vars.mjs && rm -rf .wrangler/e2e && vite build && wrangler d1 migrations apply DB --local --persist-to .wrangler/e2e && wrangler d1 execute DB --local --persist-to .wrangler/e2e --file seed/demo.sql && wrangler dev --port 8791 --persist-to .wrangler/e2e",
+    "e2e:stub": "STUB_CALLBACK_MS=1500 STUB_CONFIRM_MS=2500 STUB_TIMEOUT_S=8 STUB_LATE_MS=3000 node scripts/gateway-stub.ts"
   },
   "dependencies": {
     "hono": "^4.13.23",

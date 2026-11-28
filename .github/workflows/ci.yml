@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      # API tests run in the Workers runtime with a real local D1 and the in-memory gateway stub.
+      - run: npm test
+      # Builds the PWA, bundles the Worker and validates wrangler.jsonc without deploying. Needs no secrets.
+      - run: npm run build
+      - name: Shell size (gzipped)
+        run: |
+          for f in dist/web/assets/*.js dist/web/assets/*.css; do echo "$f $(gzip -c "$f" | wc -c) bytes"; done
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Starts the local gateway stub and `wrangler dev` (fake .dev.vars from .dev.vars.example). No real gateway.
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: test-results
+          retention-days: 7

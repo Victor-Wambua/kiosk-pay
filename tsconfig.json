@@ -14,5 +14,6 @@
     "noEmit": true,
     "resolveJsonModule": true
   },
-  "include": ["worker", "shared", "stub", "test", "vitest.config.ts"]
+  "include": ["worker", "shared", "stub", "test", "vitest.config.ts"],
+  "exclude": ["test/sw-update.test.ts"]
 }
