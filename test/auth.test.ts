@@ -116,7 +116,11 @@ describe('login, cookies and lockout', () => {
     const c = h.client();
     await c.login(shop.a1.id, shop.a1.pin);
     const token = c.cookies.get('kp_session')!;
-    c.cookies.set('kp_session', `${token.slice(0, -2)}00`);
+    // Change one character in the middle of the signature. (Changing only the last characters can leave the decoded
+    // bytes unchanged, because the final base64 character carries unused bits, which made this test flaky.)
+    const at = token.length - 10;
+    const flipped = token[at] === 'A' ? 'B' : 'A';
+    c.cookies.set('kp_session', `${token.slice(0, at)}${flipped}${token.slice(at + 1)}`);
     expect((await c.get('/api/shop')).status).toBe(401);
     c.cookies.set('kp_session', token);
     expect((await c.get('/api/shop')).status).toBe(200);
