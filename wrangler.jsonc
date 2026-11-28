@@ -35,4 +35,38 @@
   "observability": {
     "enabled": true,
   },
+  // A second deployment that talks to the Safaricom SANDBOX gateway, so a real prompt can reach a real phone:
+  // `npm run build && npx wrangler deploy --env sandbox`. Separate Worker, database and secrets, so the mock demo
+  // above is never mixed with real-prompt traffic. Environments do not inherit vars, bindings or triggers.
+  "env": {
+    "sandbox": {
+      "name": "kiosk-pay-sbx",
+      "compatibility_flags": ["global_fetch_strictly_public"],
+      "assets": {
+        "directory": "./dist/web",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"],
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "kiosk-pay-sbx",
+          "database_id": "3d817723-94ce-4ea4-8018-4efa1c95b791",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "triggers": {
+        "crons": ["* * * * *"],
+      },
+      "vars": {
+        "GATEWAY_URL": "https://gateway-sbx.victorwambua004.workers.dev",
+        "DEMO_MODE": "true",
+        "IDLE_LOCK_SECONDS": "180",
+      },
+      "observability": {
+        "enabled": true,
+      },
+    },
+  },
 }
