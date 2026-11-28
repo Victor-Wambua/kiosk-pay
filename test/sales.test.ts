@@ -43,6 +43,8 @@ describe('the sale flow against the gateway stub', () => {
     expect(s.status).toBe('pending');
     expect(s.confirming).toBe(true);
     expect(s.receipt).toBeNull();
+    expect(s.actions.manual).toBe(false);
+    expect((await c.post(`/api/sales/${sale.id}/manual`, { reason: 'cash', ack_pending: true })).status).toBe(409);
 
     h.advance(2000);
     s = await poll(c, sale.id);

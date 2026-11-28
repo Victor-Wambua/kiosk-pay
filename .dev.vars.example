@@ -1,0 +1,15 @@
+# Local development values for `wrangler dev`. FAKE VALUES ONLY: never put real secrets here.
+# `npm run dev` copies this file to .dev.vars (git-ignored) if .dev.vars does not exist.
+# In production set real values with `npx wrangler secret put <NAME>`.
+
+# Point at the local gateway stub (`npm run stub`). Nothing leaves this machine.
+GATEWAY_URL=http://127.0.0.1:8788
+GATEWAY_SECRET_KEY=sk_dev_fake_gateway_key_change_me
+
+# At least 32 characters each (16 for PIN_PEPPER).
+SESSION_SECRET=dev-session-secret-change-me-0123456789
+PIN_PEPPER=dev-pin-pepper-change-me
+DATA_SECRET=dev-data-secret-change-me-0123456789abc
+
+# Optional: lets the first owner create a shop on a deployment without the demo seed.
+# SETUP_TOKEN=dev-setup-token-change-me

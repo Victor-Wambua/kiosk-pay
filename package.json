@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "npm run build:web && npm run db:local && wrangler dev --port 8787",
+    "dev": "npm run build:web && npm run db:local && wrangler dev --port 8790",
     "dev:web": "vite",
     "stub": "node scripts/gateway-stub.ts",
     "db:local": "wrangler d1 migrations apply DB --local && wrangler d1 execute DB --local --file seed/demo.sql",

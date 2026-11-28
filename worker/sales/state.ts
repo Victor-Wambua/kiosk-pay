@@ -167,11 +167,15 @@ export interface SaleActions {
   manual: boolean;
 }
 
-export function allowedActions(status: SaleStatus): SaleActions {
+/**
+ * While confirming, the customer has very likely approved: recording the sale by hand then would invite a second
+ * payment, so it is not offered. Cancelling is still allowed (a later gateway success wins and is flagged).
+ */
+export function allowedActions(status: SaleStatus, confirming = false): SaleActions {
   return {
     retry: RETRYABLE.includes(status),
     void: VOIDABLE.includes(status),
-    manual: MANUAL_ALLOWED.includes(status),
+    manual: MANUAL_ALLOWED.includes(status) && !confirming,
   };
 }
 

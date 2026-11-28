@@ -54,12 +54,10 @@ export function buildApp(deps: Deps) {
 
   app.get('/api/health', async (c) => {
     const cfg = c.var.cfg;
-    let db = false;
-    try {
-      db = (await c.env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>())?.ok === 1;
-    } catch {
-      db = false;
-    }
+    const db = await c.env.DB.prepare('SELECT 1 AS ok')
+      .first<{ ok: number }>()
+      .then((r) => r?.ok === 1)
+      .catch(() => false);
     const ok = db && cfg.problems.length === 0;
     return c.json({ data: { ok, db, configured: cfg.problems.length === 0 } }, ok ? 200 : 503);
   });

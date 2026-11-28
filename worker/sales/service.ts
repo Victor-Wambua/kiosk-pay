@@ -143,7 +143,7 @@ export async function createSale(
   }
   const amount = amountCheck.amount;
 
-  let phone: string | null = null;
+  let phone: string | null;
   let customerId: string | null = null;
   if (input.customer_id) {
     const cust = await db
@@ -626,7 +626,7 @@ export async function markManual(
   reason: string,
   ackPending: boolean,
 ): Promise<SaleRow> {
-  if (!MANUAL_ALLOWED.includes(sale.status))
+  if (!MANUAL_ALLOWED.includes(sale.status) || sale.confirming === 1)
     throw new ApiError(409, 'not_allowed', 'This sale cannot be recorded as paid another way.');
   if (sale.status === 'pending' && !ackPending) {
     throw new ApiError(
@@ -686,12 +686,13 @@ export async function saleView(db: D1Database, sale: SaleRow, shop: ShopRow, now
     ),
     attempt: sale.current_attempt,
     expires_at: attempt?.expires_at ? new Date(attempt.expires_at).toISOString() : null,
+    server_now: new Date(now).toISOString(),
     created_at: new Date(sale.created_at).toISOString(),
     settled_at: sale.settled_at ? new Date(sale.settled_at).toISOString() : null,
     day: sale.day,
     attendant: attendant ?? { id: sale.attendant_id, name: 'Unknown' },
     manual_reason: sale.manual_reason,
-    actions: allowedActions(sale.status),
+    actions: allowedActions(sale.status, sale.confirming === 1),
     retry_needs_warning: sale.status === 'timed_out',
     fallback:
       shop.fallback_kind && shop.fallback_number
