@@ -41,6 +41,9 @@ export const ATTENTION_FLAGS = [
   'paid_on_earlier_request',
   'possible_double_payment',
   'earlier_request_needs_review',
+  // Set by KioskPay itself when the gateway never gave a clear answer to the create request.
+  'gateway_unreachable',
+  'void_while_unconfirmed',
 ] as const;
 
 export interface AttemptPatch {

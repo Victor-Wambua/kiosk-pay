@@ -3,7 +3,8 @@ import { buildApp } from '../worker/app';
 import type { Env } from '../worker/env';
 import { hashPin } from '../worker/lib/pin';
 import { createStubGateway, type StubOptions } from '../stub/gateway';
-import type { GatewayClient } from '../worker/gateway/types';
+import { httpGateway } from '../worker/gateway/http';
+import type { GatewayClient, GatewayResponse } from '../worker/gateway/types';
 
 /** 2026-11-28 12:00 in Nairobi (09:00 UTC). */
 export const NOON = Date.parse('2026-11-28T09:00:00Z');
@@ -56,7 +57,91 @@ export async function createShop(opts: { max?: number; confirmAbove?: number } =
   };
 }
 
+/** What the real HTTP gateway client sees when the gateway cannot be reached or answers badly. */
+export type Fault =
+  | 'none'
+  | 'network' // fetch throws
+  | 'timeout' // no answer until the client's own timeout aborts the request
+  | 'html404' // a Cloudflare error page (for example error 1042) with HTTP 404
+  | 'html502' // an HTML error page with HTTP 502
+  | 'http503' // a JSON 5xx
+  | 'lost_after_create'; // the create reaches the gateway and a payment is made, but the answer is an HTML 502
+
+const CLOUDFLARE_1042 =
+  '<!DOCTYPE html><html><head><title>Error 1042</title></head><body><h1>Error 1042</h1><p>Worker tried to fetch from another Worker on the same zone.</p></body></html>';
+
+/**
+ * The real `httpGateway` client over a fake `fetch` that reaches the in-memory stub, except while a fault is set.
+ * It records the Idempotency-Key of every create so a test can check that every re-send used the same one.
+ */
+export function faultyGateway(stub: ReturnType<typeof createStubGateway>, timeoutMs = 20) {
+  const state = { fault: 'none' as Fault, calls: 0, createCalls: 0, createKeys: [] as string[] };
+  const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+  const toResponse = (r: GatewayResponse): Response => {
+    if (r.kind === 'payment') return json(r.httpStatus, { data: r.payment });
+    if (r.kind === 'rejected') return json(r.httpStatus, { error: { code: r.code, message: r.message } });
+    if (r.kind === 'rate_limited')
+      return json(
+        429,
+        { error: { code: 'rate_limited', message: r.message } },
+        { 'Retry-After': String(r.retryAfterSeconds) },
+      );
+    return json(503, { error: { code: 'unavailable', message: 'stub unavailable' } });
+  };
+  const fetchFn = async (url: string, init: RequestInit = {}): Promise<Response> => {
+    state.calls++;
+    const { pathname } = new URL(url);
+    const isCreate = init.method === 'POST' && pathname === '/v1/payments';
+    if (isCreate) {
+      state.createCalls++;
+      state.createKeys.push((init.headers as Record<string, string>)['Idempotency-Key'] ?? '');
+    }
+    switch (state.fault) {
+      case 'network':
+        throw new TypeError('fetch failed');
+      case 'timeout':
+        return new Promise<Response>((_, reject) => {
+          const signal = init.signal as AbortSignal;
+          if (signal.aborted) reject(signal.reason);
+          signal.addEventListener('abort', () => reject(signal.reason));
+        });
+      case 'html404':
+        return new Response(CLOUDFLARE_1042, { status: 404, headers: { 'Content-Type': 'text/html' } });
+      case 'html502':
+        return new Response('<html><body>Bad gateway</body></html>', { status: 502 });
+      case 'http503':
+        return json(503, { error: { code: 'unavailable', message: 'try later' } });
+      default:
+    }
+    let res: GatewayResponse;
+    const one = /^\/v1\/payments\/([^/]+)(\/refresh)?$/.exec(pathname);
+    if (isCreate) {
+      res = await stub.client.createPayment(
+        JSON.parse(init.body as string),
+        (init.headers as Record<string, string>)['Idempotency-Key']!,
+      );
+      if (state.fault === 'lost_after_create') return new Response('<html>502</html>', { status: 502 });
+    } else if (one && init.method === 'POST') {
+      res = await stub.client.refreshPayment(decodeURIComponent(one[1]!));
+    } else if (one) {
+      res = await stub.client.getPayment(decodeURIComponent(one[1]!));
+    } else {
+      return json(404, { error: { code: 'not_found', message: 'No such route.' } });
+    }
+    return toResponse(res);
+  };
+  return {
+    state,
+    client: httpGateway('http://gateway.test', 'sk_test_fake', fetchFn, timeoutMs),
+    set fault(f: Fault) {
+      state.fault = f;
+    },
+  };
+}
+
 export interface Harness {
+  net: ReturnType<typeof faultyGateway>;
   clock: { now: number };
   advance(ms: number): void;
   stub: ReturnType<typeof createStubGateway>;
@@ -70,15 +155,19 @@ export function harness(
     env?: Partial<Env>;
     stub?: StubOptions;
     gateway?: GatewayClient;
+    /** Route the stub through the real HTTP client so `h.net.fault = ...` can break the connection. */
+    faults?: boolean;
     start?: number;
   } = {},
 ): Harness {
   const clock = { now: opts.start ?? NOON };
   const stub = createStubGateway({ now: () => clock.now, ...opts.stub });
-  const gw = opts.gateway ?? stub.client;
+  const net = faultyGateway(stub);
+  const gw = opts.gateway ?? (opts.faults ? net.client : stub.client);
   const app = buildApp({ gateway: () => gw, now: () => clock.now });
   const e = { ...env, ...opts.env } as Env;
   const h: Harness = {
+    net,
     clock,
     advance: (ms) => {
       clock.now += ms;

@@ -10,6 +10,7 @@ import {
   getSale,
   markManual,
   progressSale,
+  resendNow,
   retrySale,
   saleView,
   voidSale,
@@ -152,6 +153,15 @@ export function saleRoutes() {
     const body = await readJson(c.req.raw);
     const sale = await loadVisibleSale(c, c.req.param('id'));
     const next = await retrySale(saleCtx(c), c.var.auth, sale, clientKey(body, 'retry_key'));
+    return c.json({
+      data: await saleView(c.env.DB, next, c.var.auth.shop, c.var.deps.now()),
+    });
+  });
+
+  /** "Retry now" for a sale whose request the gateway has not clearly answered. Same request, same key. */
+  r.post('/sales/:id/resend', async (c) => {
+    const sale = await loadVisibleSale(c, c.req.param('id'));
+    const next = await resendNow(saleCtx(c), sale);
     return c.json({
       data: await saleView(c.env.DB, next, c.var.auth.shop, c.var.deps.now()),
     });

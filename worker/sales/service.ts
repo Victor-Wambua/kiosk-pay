@@ -70,6 +70,7 @@ export interface AttemptRow {
   created_at: number;
   updated_at: number;
   last_checked_at: number;
+  send_failures: number;
 }
 
 export interface SaleCtx {
@@ -84,6 +85,25 @@ export interface SaleCtx {
 export const POLL_MIN_INTERVAL_MS = 1000;
 /** After the deadline, ask the gateway to run its STK Query now (it limits this to once per 5 s). */
 const REFRESH_AFTER_DEADLINE_MS = 3000;
+
+/** The gateway's own payment window (`payment_timeout_seconds` in its /v1/config): a prompt lives for this long. */
+export const GATEWAY_WINDOW_MS = 90_000;
+/** Extra time on top of the gateway's window before an unanswered create is given up (see docs/DECISIONS.md). */
+export const UNREACHABLE_MARGIN_MS = 30_000;
+/**
+ * How long a create request that gets no clear answer is retried, counted from when the sale was stored. After this
+ * the sale moves to `needs_review` and nothing is sent again.
+ */
+export const UNREACHABLE_GIVE_UP_MS = GATEWAY_WINDOW_MS + UNREACHABLE_MARGIN_MS;
+
+/**
+ * Minimum wait before the next re-send of an unanswered create, by how many unclear answers in a row there have
+ * been: 2 s, 4 s, 8 s, then every 15 s. "Retry now" skips the wait; the re-send is the same request either way.
+ */
+export function resendBackoffMs(failures: number): number {
+  if (failures <= 0) return 0;
+  return Math.min(2000 * 2 ** (failures - 1), 15_000);
+}
 
 const parseFlags = (s: string): string[] => {
   try {
@@ -348,7 +368,58 @@ async function sendCreate(ctx: SaleCtx, sale: SaleRow, attempt: AttemptRow, phon
     .bind(ctx.now(), attempt.id)
     .run();
   const res = await ctx.gateway.createPayment(createBody(sale, attempt, phone), attempt.idempotency_key);
+  if (res.kind === 'unavailable') await noteUnclearAnswer(ctx, attempt.id);
   await applyResponse(ctx, sale.id, attempt.id, res);
+}
+
+/** Records that a create request got no clear answer, for the back-off. The outcome is unknown, never a failure. */
+async function noteUnclearAnswer(ctx: SaleCtx, attemptId: string): Promise<void> {
+  await ctx.db
+    .prepare('UPDATE payment_attempts SET send_failures = send_failures + 1, last_checked_at = ? WHERE id = ?')
+    .bind(ctx.now(), attemptId)
+    .run();
+}
+
+/**
+ * The create request got no clear answer for the whole window plus margin. We cannot know whether a prompt was sent,
+ * so the sale needs a person; it is never shown as failed or as not charged. Nothing is re-sent after this, so a new
+ * prompt cannot appear after the attendant has been told to check.
+ */
+async function giveUpOnCreate(ctx: SaleCtx, sale: SaleRow, attempt: AttemptRow): Promise<void> {
+  const { db } = ctx;
+  const now = ctx.now();
+  const flags = mergeFlags(parseFlags(sale.flags), ['gateway_unreachable']);
+  const moved = await db
+    .prepare(
+      `UPDATE sales SET status = 'needs_review', confirming = 0, flags = ?, reason = 'gateway_unreachable',
+         phone_enc = NULL, settled_at = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ? AND status = 'requesting'`,
+    )
+    .bind(JSON.stringify(flags), now, now, sale.id, sale.version)
+    .run();
+  if (moved.meta.changes === 0) return; // an answer or an attendant action got there first
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE payment_attempts SET status = 'needs_review', reason = 'gateway_unreachable', flags = ?, updated_at = ?
+         WHERE id = ? AND status = 'requesting' AND gateway_payment_id IS NULL`,
+      )
+      .bind(JSON.stringify(['gateway_unreachable']), now, attempt.id),
+    auditStmt(db, now, {
+      shopId: sale.shop_id,
+      actorId: null,
+      action: 'sale_status',
+      subject: sale.id,
+      detail: {
+        from: 'requesting',
+        to: 'needs_review',
+        attempt: attempt.n,
+        reason: 'gateway_unreachable',
+        unclear_answers: attempt.send_failures,
+        flags: ['gateway_unreachable'],
+      },
+    }),
+  ]);
 }
 
 /**
@@ -468,9 +539,10 @@ export async function progressSale(
   ctx: SaleCtx,
   sale: SaleRow,
   minIntervalMs = POLL_MIN_INTERVAL_MS,
+  opts: { skipBackoff?: boolean } = {},
 ): Promise<SaleRow> {
   const attempt = await getAttempt(ctx.db, sale.id, sale.current_attempt);
-  if (attempt) await progressAttempt(ctx, sale, attempt, minIntervalMs);
+  if (attempt) await progressAttempt(ctx, sale, attempt, minIntervalMs, opts);
   return (await getSale(ctx.db, sale.shop_id, sale.id)) ?? sale;
 }
 
@@ -479,17 +551,30 @@ export async function progressAttempt(
   sale: SaleRow,
   attempt: AttemptRow,
   minIntervalMs: number,
+  opts: { skipBackoff?: boolean } = {},
 ): Promise<void> {
   const open = attempt.status === 'requesting' || attempt.status === 'pending';
   const lateCheck = attempt.status === 'timed_out'; // a late success can still turn up at the gateway
   if (!open && !lateCheck) return;
   const now = ctx.now();
+  const unanswered = attempt.status === 'requesting' || !attempt.gateway_payment_id;
+  let waitMs = minIntervalMs;
+  if (unanswered) {
+    // Only a sale that is still `requesting` may have its create re-sent. After the attendant cancelled it, or after
+    // it needs a person to check, a re-send could put a new prompt on the customer's phone that nobody expects.
+    if (sale.status !== 'requesting') return;
+    if (now - attempt.created_at >= UNREACHABLE_GIVE_UP_MS) {
+      await giveUpOnCreate(ctx, sale, attempt);
+      return;
+    }
+    if (!opts.skipBackoff) waitMs = Math.max(waitMs, resendBackoffMs(attempt.send_failures));
+  }
   // Claim the check so concurrent polls do not all call the gateway.
   const claim = await ctx.db
     .prepare(
       'UPDATE payment_attempts SET last_checked_at = ? WHERE id = ? AND last_checked_at = ? AND ? - last_checked_at >= ?',
     )
-    .bind(now, attempt.id, attempt.last_checked_at, now, minIntervalMs)
+    .bind(now, attempt.id, attempt.last_checked_at, now, waitMs)
     .run();
   if (claim.meta.changes === 0) return;
   if (attempt.status === 'requesting' || !attempt.gateway_payment_id) {
@@ -500,6 +585,7 @@ export async function progressAttempt(
     const res = await ctx.gateway.createPayment(createBody(sale, attempt, phone), attempt.idempotency_key);
     // A 429 on a re-send says nothing about the original request, which may have created the payment.
     if (res.kind === 'rate_limited') return;
+    if (res.kind === 'unavailable') await noteUnclearAnswer(ctx, attempt.id);
     await applyResponse(ctx, sale.id, attempt.id, res);
     return;
   }
@@ -598,19 +684,27 @@ export async function voidSale(ctx: SaleCtx, auth: Auth, sale: SaleRow, reason: 
   if (!VOIDABLE.includes(sale.status)) throw new ApiError(409, 'not_voidable', 'This sale can no longer be cancelled.');
   const now = ctx.now();
   const { db } = ctx;
+  // Cancelling while the gateway has not answered is allowed, but the request may already have reached it and the
+  // customer may have a live prompt. Keep a flag so the sale shows under "Needs attention" and nothing is re-sent.
+  const unconfirmed = sale.status === 'requesting';
+  const flags = unconfirmed ? mergeFlags(parseFlags(sale.flags), ['void_while_unconfirmed']) : parseFlags(sale.flags);
   const results = await db.batch([
     db
       .prepare(
-        `UPDATE sales SET status = 'voided', confirming = 0, closed_by = ?, reason = ?, phone_enc = NULL, settled_at = ?,
-           version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
+        `UPDATE sales SET status = 'voided', confirming = 0, closed_by = ?, reason = ?, flags = ?, phone_enc = NULL,
+           settled_at = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
       )
-      .bind(auth.user.id, reason || 'cancelled_by_attendant', now, now, sale.id, sale.version),
+      .bind(auth.user.id, reason || 'cancelled_by_attendant', JSON.stringify(flags), now, now, sale.id, sale.version),
     auditStmt(db, now, {
       shopId: sale.shop_id,
       actorId: auth.user.id,
       action: 'sale_voided',
       subject: sale.id,
-      detail: { from: sale.status, ...(reason ? { reason } : {}) },
+      detail: {
+        from: sale.status,
+        ...(unconfirmed ? { gateway_answer_unknown: true } : {}),
+        ...(reason ? { reason } : {}),
+      },
       ipHash: ctx.ipHash,
     }),
   ]);
@@ -661,6 +755,15 @@ export async function markManual(
   return (await getSale(db, sale.shop_id, sale.id))!;
 }
 
+/**
+ * "Retry now": re-sends an unanswered create immediately, skipping the back-off. It is the same request with the same
+ * Idempotency-Key, so the gateway returns the existing payment if it made one. It never starts a new payment.
+ */
+export async function resendNow(ctx: SaleCtx, sale: SaleRow): Promise<SaleRow> {
+  if (sale.status !== 'requesting') return progressSale(ctx, sale);
+  return progressSale(ctx, sale, 0, { skipBackoff: true });
+}
+
 export async function saleView(db: D1Database, sale: SaleRow, shop: ShopRow, now: number) {
   const attempt = await getAttempt(db, sale.id, sale.current_attempt);
   const attendant = await db
@@ -694,6 +797,22 @@ export async function saleView(db: D1Database, sale: SaleRow, shop: ShopRow, now
     manual_reason: sale.manual_reason,
     actions: allowedActions(sale.status, sale.confirming === 1),
     retry_needs_warning: sale.status === 'timed_out',
+    // Set while cancelling needs a warning: the request may have reached the gateway, or a prompt may be open.
+    void_warning:
+      sale.status === 'requesting'
+        ? 'request_may_have_reached_gateway'
+        : sale.status === 'pending'
+          ? 'prompt_may_be_open'
+          : null,
+    // While `requesting`: how many answers in a row were unclear, when we last tried, and when we stop trying.
+    delivery:
+      sale.status === 'requesting' && attempt
+        ? {
+            unclear_answers: attempt.send_failures,
+            last_try_at: attempt.send_failures > 0 ? new Date(attempt.last_checked_at).toISOString() : null,
+            give_up_at: new Date(attempt.created_at + UNREACHABLE_GIVE_UP_MS).toISOString(),
+          }
+        : null,
     fallback:
       shop.fallback_kind && shop.fallback_number
         ? {

@@ -192,7 +192,7 @@ describe('no double charge', () => {
     const sale = (await sell(c)).body.data;
     expect(sale.status).toBe('requesting');
     expect(h.stub.pushes()).toBe(1);
-    h.advance(1500);
+    h.advance(2500);
     const s = await poll(c, sale.id);
     expect(s.status).toBe('pending');
     expect(h.stub.pushes()).toBe(1);
@@ -205,7 +205,7 @@ describe('no double charge', () => {
     const sale = (await sell(c)).body.data;
     expect(sale.status).toBe('requesting');
     expect(h.stub.pushes()).toBe(0);
-    h.advance(1500);
+    h.advance(2500);
     expect((await poll(c, sale.id)).status).toBe('pending');
     expect(h.stub.pushes()).toBe(1);
   });

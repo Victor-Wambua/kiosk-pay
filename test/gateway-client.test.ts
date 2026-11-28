@@ -92,4 +92,23 @@ describe('gateway HTTP client', () => {
     ).getPayment('p');
     expect(r.kind).toBe('unavailable');
   });
+
+  it('reports an HTML error page with HTTP 404 (Cloudflare error 1042) as unavailable, not as a refusal', async () => {
+    const page = '<!DOCTYPE html><html><body><h1>Error 1042</h1></body></html>';
+    const r = await httpGateway(
+      'https://gw.test',
+      'k',
+      fakeFetch(404, page, { 'Content-Type': 'text/html' }).fn,
+    ).createPayment({ amount: 150, phone: '254712000111', reference: 'K-0001' }, 'idem-key-123456');
+    expect(r).toEqual({ kind: 'unavailable', reason: 'bad_json_404' });
+  });
+
+  it('reports a request that outlives its timeout as unavailable', async () => {
+    const hangs = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+      });
+    const r = await httpGateway('https://gw.test', 'k', hangs, 20).getPayment('p');
+    expect(r).toEqual({ kind: 'unavailable', reason: 'network' });
+  });
 });
