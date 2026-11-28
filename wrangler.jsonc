@@ -14,8 +14,7 @@
     {
       "binding": "DB",
       "database_name": "kiosk-pay",
-      // Placeholder. The owner creates the database (`npx wrangler d1 create kiosk-pay`) and pastes its id here.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "859f7be7-a113-43a3-8bfc-99dace5ebf80",
       "migrations_dir": "migrations",
     },
   ],
