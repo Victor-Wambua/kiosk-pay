@@ -125,6 +125,10 @@ export interface Sale {
   manual_reason: string | null;
   actions: { retry: boolean; void: boolean; manual: boolean };
   retry_needs_warning: boolean;
+  /** Why cancelling needs a warning: the request may have reached the gateway, or a prompt may be open. */
+  void_warning: 'request_may_have_reached_gateway' | 'prompt_may_be_open' | null;
+  /** While `requesting`: unclear answers so far, when we last tried, and when we stop trying. */
+  delivery: { unclear_answers: number; last_try_at: string | null; give_up_at: string } | null;
   fallback: Shop['fallback'];
 }
 

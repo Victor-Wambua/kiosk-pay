@@ -293,6 +293,8 @@ function fmtCountdown(ms: number): string {
 }
 
 const OPEN = new Set(['requesting', 'pending']);
+/** After this long without the gateway's answer the screen says plainly that it cannot be reached. */
+const UNCLEAR_AFTER_MS = 8000;
 
 /** The status screen. Everything it says comes from the sale's real state on the server. */
 export function SaleStatus(props: { id: string; online: boolean }) {
@@ -363,9 +365,13 @@ export function SaleStatus(props: { id: string; online: boolean }) {
   let title: string;
   let body: string;
   let tone: 'wait' | 'ok' | 'bad' | 'warn' | 'plain';
+  // Still `requesting` after a while: the gateway has not clearly answered. Say so; never claim paid or failed.
+  const unclear = sale.status === 'requesting' && elapsed > UNCLEAR_AFTER_MS;
+  const giveUpIn = sale.delivery ? Date.parse(sale.delivery.give_up_at) - (now + skew.current) : null;
   switch (sale.status) {
     case 'requesting':
-      [title, body, tone] = [st.requesting, st.requestingBody, 'wait'];
+      if (unclear) [title, body, tone] = [st.noAnswer, st.unreachable, 'warn'];
+      else [title, body, tone] = [st.requesting, st.requestingBody, 'wait'];
       break;
     case 'pending':
       if (sale.confirming) [title, body, tone] = [st.confirming, st.confirmingBody, 'wait'];
@@ -384,10 +390,18 @@ export function SaleStatus(props: { id: string; online: boolean }) {
       [title, body, tone] = [st.failed, (sale.reason && st.reasons[sale.reason]) || st.failedBody, 'bad'];
       break;
     case 'needs_review':
-      [title, body, tone] = [st.needsReview, st.needsReviewBody, 'warn'];
+      [title, body, tone] = [
+        st.needsReview,
+        sale.flags.includes('gateway_unreachable') ? st.needsReviewUnreachableBody : st.needsReviewBody,
+        'warn',
+      ];
       break;
     case 'voided':
-      [title, body, tone] = [st.voided, st.voidedBody, 'plain'];
+      [title, body, tone] = [
+        st.voided,
+        sale.flags.includes('void_while_unconfirmed') ? st.voidedUnconfirmedBody : st.voidedBody,
+        'plain',
+      ];
       break;
     case 'manual':
       [title, body, tone] = [st.manual, st.manualBody, 'plain'];
@@ -411,6 +425,17 @@ export function SaleStatus(props: { id: string; online: boolean }) {
           <p class="status-body">{body}</p>
         </div>
         {tone === 'wait' && <div class="pulse" aria-hidden="true" />}
+        {unclear && (
+          <p class="countdown mono" aria-live="off">
+            {st.tryingFor(fmtCountdown(elapsed), fmtCountdown(giveUpIn ?? 0))}
+            {sale.delivery?.last_try_at && (
+              <>
+                <br />
+                {st.lastTry(timeOf(sale.delivery.last_try_at))}
+              </>
+            )}
+          </p>
+        )}
         {sale.status === 'pending' && !sale.confirming && remaining !== null && (
           <p class="countdown mono" aria-live="off">
             {remaining > 0 ? st.expiresIn(fmtCountdown(remaining)) : st.pastDeadline}
@@ -467,6 +492,16 @@ export function SaleStatus(props: { id: string; online: boolean }) {
 
       <ErrorNote error={error} />
       <div class="actions actions-stack">
+        {unclear && (
+          <button
+            type="button"
+            class="btn btn-primary btn-big"
+            disabled={busy || !props.online}
+            onClick={() => act('resend', {})}
+          >
+            {st.retryNow}
+          </button>
+        )}
         {sale.actions.retry && (
           <button
             type="button"
@@ -518,7 +553,8 @@ export function SaleStatus(props: { id: string; online: boolean }) {
         onYes={() => act('void', {})}
         onNo={() => setDialog(null)}
       >
-        {OPEN.has(sale.status) && <p>{st.cancelPendingWarning}</p>}
+        {sale.void_warning === 'request_may_have_reached_gateway' && <p>{st.cancelUnsentWarning}</p>}
+        {sale.void_warning === 'prompt_may_be_open' && <p>{st.cancelPendingWarning}</p>}
       </Confirm>
       <Confirm
         open={dialog === 'manual'}

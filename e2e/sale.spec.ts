@@ -10,6 +10,10 @@ async function pushes(page: Page): Promise<number> {
   return (await r.json()).data.pushes;
 }
 
+async function setFault(page: Page, mode: 'none' | 'html404' | 'http503' | 'drop') {
+  await page.request.post(`http://127.0.0.1:8788/__stub/fault?mode=${mode}`);
+}
+
 async function keypad(page: Page, digits: string) {
   for (const d of digits) await page.getByRole('button', { name: d, exact: true }).click();
 }
@@ -61,6 +65,71 @@ test('a sale goes waiting, confirming, then Paid, and a double tap sends one pro
   await expect(page.getByText(/^MOCK/)).toBeVisible();
   await axe(page);
   expect((await pushes(page)) - before).toBe(1);
+});
+
+test('an unreachable gateway is said plainly, with Retry now and Cancel, and recovers without a second prompt', async ({
+  page,
+}) => {
+  await signIn(page, /Achieng/, PINS.achieng);
+  await startSale(page, nextPhone(), '60', 'timeout_no_callback');
+  const before = await pushes(page);
+  await setFault(page, 'html404'); // what the gateway's Cloudflare error 1042 looks like
+  try {
+    await page.getByRole('button', { name: 'Request payment' }).click();
+    // Not an error and not Paid: the outcome is unknown until the service answers.
+    await expect(page.getByRole('heading', { name: 'Sending the request' })).toBeVisible();
+    await expect(page.getByText(/Cannot reach the payment service yet/)).toHaveCount(0);
+    const message = page.getByText(
+      'Cannot reach the payment service yet. We are still trying. As far as we know nothing has been charged.',
+    );
+    await expect(message).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'Paid', exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Trying for \d:\d\d\. If there is still no answer in \d:\d\d/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry now' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel sale' })).toBeVisible();
+    await expect(page.getByText(/Customer can pay with the till/)).toHaveCount(0);
+    await axe(page);
+
+    // Retry now while the service is still down changes nothing and sends nothing.
+    await page.getByRole('button', { name: 'Retry now' }).click();
+    await expect(message).toBeVisible();
+    expect((await pushes(page)) - before).toBe(0);
+
+    // The service comes back: Retry now reaches it with the same key and one prompt is sent.
+    await setFault(page, 'none');
+    await page.getByRole('button', { name: 'Retry now' }).click();
+    await expect(page.getByRole('heading', { name: 'Waiting for the customer' })).toBeVisible({ timeout: 10_000 });
+    await expect(message).toHaveCount(0);
+    expect((await pushes(page)) - before).toBe(1);
+    // Leave nothing waiting for the tests that follow.
+    await page.getByRole('button', { name: 'Cancel sale' }).click();
+    await page.getByRole('button', { name: 'Yes, cancel the sale' }).click();
+    await expect(page.getByRole('heading', { name: 'Sale cancelled' })).toBeVisible();
+  } finally {
+    await setFault(page, 'none');
+  }
+});
+
+test('cancelling while the gateway has not answered warns that the request may already be out', async ({ page }) => {
+  await signIn(page, /Brian/, PINS.brian);
+  await startSale(page, nextPhone(), '75', 'timeout_no_callback');
+  await setFault(page, 'http503');
+  try {
+    await page.getByRole('button', { name: 'Request payment' }).click();
+    await expect(page.getByText(/Cannot reach the payment service yet/)).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Cancel sale' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('The request may already have reached the payment service');
+    await expect(dialog).toContainText('check with the customer and your M-Pesa statement');
+    await page.getByRole('button', { name: 'Yes, cancel the sale' }).click();
+    await expect(page.getByRole('heading', { name: 'Sale cancelled' })).toBeVisible();
+    await expect(page.locator('.status-body')).toContainText('Check with the customer and your M-Pesa statement');
+    await expect(
+      page.getByRole('listitem').filter({ hasText: 'Cancelled before the payment service answered' }),
+    ).toBeVisible();
+  } finally {
+    await setFault(page, 'none');
+  }
 });
 
 test('cancelled by the customer, then one retry sends exactly one new prompt', async ({ page }) => {

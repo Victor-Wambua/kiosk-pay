@@ -111,6 +111,13 @@ export const en = {
   status: {
     requesting: 'Sending the request',
     requestingBody: 'Asking the gateway to send the prompt to the customer’s phone.',
+    noAnswer: 'No answer yet',
+    unreachable:
+      'Cannot reach the payment service yet. We are still trying. As far as we know nothing has been charged.',
+    tryingFor: (elapsed: string, left: string) =>
+      `Trying for ${elapsed}. If there is still no answer in ${left}, the sale will ask for a check.`,
+    lastTry: (time: string) => `Last tried at ${time}`,
+    retryNow: 'Retry now',
     waiting: 'Waiting for the customer',
     waitingBody: 'Ask the customer to look at their phone and enter their M-Pesa PIN.',
     expiresIn: (t: string) => `Prompt expires in ${t}`,
@@ -132,9 +139,13 @@ export const en = {
     needsReview: 'Needs a person to check',
     needsReviewBody:
       'The gateway could not confirm this payment either way. Do not count it as paid and do not ask the customer to pay again until the owner has checked their M-Pesa messages or the gateway.',
+    needsReviewUnreachableBody:
+      'The payment service did not answer, so nobody knows yet whether a prompt was sent. Check with the customer and your M-Pesa statement before trying again; do not assume it was not charged.',
     voided: 'Sale cancelled',
     voidedBody:
       'This sale was cancelled. If the customer still approves an open prompt, the payment will show under Needs attention.',
+    voidedUnconfirmedBody:
+      'This sale was cancelled before the payment service answered, so the request may have reached it. Check with the customer and your M-Pesa statement before taking payment another way.',
     manual: 'Recorded as paid another way',
     manualBody: 'Not verified by the gateway. Counted separately from M-Pesa totals.',
     reasons: {
@@ -151,6 +162,8 @@ export const en = {
     cancelConfirm: 'Cancel this sale?',
     cancelPendingWarning:
       'The prompt may still be on the customer’s phone. If they approve it, the money will still arrive.',
+    cancelUnsentWarning:
+      'The request may already have reached the payment service, so the customer may already have a prompt on their phone. Before you take payment another way, check with the customer and your M-Pesa statement. If they approve the prompt, the money will still arrive.',
     cancelYes: 'Yes, cancel the sale',
     keep: 'Keep the sale',
     fallbackTitle: 'Prompt not arriving?',
@@ -182,6 +195,8 @@ export const en = {
     possible_double_payment: 'Possible double payment',
     earlier_request_needs_review: 'An earlier prompt needs checking',
     stuck: 'Stuck waiting',
+    gateway_unreachable: 'Payment service never answered: unknown whether a prompt was sent',
+    void_while_unconfirmed: 'Cancelled before the payment service answered: check M-Pesa',
   } as Record<string, string>,
 
   statusWord: {
