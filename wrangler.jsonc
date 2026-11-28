@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kiosk-pay",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-20",
+  // The PWA is built into dist/web by `npm run build:web`. API routes run the Worker first.
+  "assets": {
+    "directory": "./dist/web",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kiosk-pay",
+      // Placeholder. The owner creates the database (`npx wrangler d1 create kiosk-pay`) and pastes its id here.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  // Re-checks payments left waiting (for example when the attendant closed the app) and late gateway changes.
+  "triggers": {
+    "crons": ["* * * * *"],
+  },
+  // Non-secret configuration. Secrets are listed in .dev.vars.example and set with `wrangler secret put`.
+  "vars": {
+    "GATEWAY_URL": "https://mpesa-gateway.victorwambua004.workers.dev",
+    "DEMO_MODE": "true",
+    "IDLE_LOCK_SECONDS": "180",
+  },
+  "observability": {
+    "enabled": true,
+  },
+}
