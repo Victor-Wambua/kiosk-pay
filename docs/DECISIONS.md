@@ -58,8 +58,8 @@ raised later without breaking existing PINs.
 
 - `pending` with a receipt from the gateway means M-Pesa has replied but the gateway has not verified it with an STK
   Query yet. KioskPay shows **Confirming the payment** and never Paid; no receipt is shown and recording the sale by
-  hand is not offered. In the one sandbox success observed (2026-11-28) that window lasted about 20 seconds after
-  the callback; the tests hold it for 35 seconds.
+  hand is not offered. In the first of two sandbox successes observed (2026-11-28) that window lasted about 20 seconds
+  after the callback; two samples are a small sample, and the tests hold it for 35 seconds.
 - A gateway success always wins: after a cancel or a manual entry, a later success makes the sale Paid and adds a flag.
 - `needs_review` is never Paid and cannot be retried, so nobody is asked to pay twice before a person has checked.
 

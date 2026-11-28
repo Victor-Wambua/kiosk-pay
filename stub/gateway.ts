@@ -4,8 +4,8 @@
  *
  * It follows the gateway's documented contract and mock scenarios (mpesa-gateway docs/API.md): idempotent creates,
  * statuses computed from elapsed time, and a success that stays `pending` while the gateway verifies the callback
- * with an STK Query. Against the real sandbox that window was about 20 seconds after the callback in the one success
- * observed (2026-11-28); `success_slow_confirm` holds it for 35 seconds. Result descriptions are illustrative.
+ * with an STK Query. Against the real sandbox that window was about 20 seconds after the callback in the first of two
+ * successes observed (2026-11-28; a small sample); `success_slow_confirm` holds it for 35 seconds. Result descriptions are illustrative.
  * Plain erasable TypeScript so Node can run it directly.
  */
 import type { CreatePaymentBody, GatewayClient, GatewayPayment, GatewayResponse } from '../worker/gateway/types';

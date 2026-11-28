@@ -54,7 +54,7 @@ describe('the sale flow against the gateway stub', () => {
     expect(h.stub.pushes()).toBe(1);
   });
 
-  it('keeps saying confirming for 30 s or more after the callback while the gateway verifies (as seen in the sandbox)', async () => {
+  it('keeps saying confirming for 30 s or more after the callback while the gateway verifies (longer than the roughly 20 s seen in the sandbox)', async () => {
     // The gateway holds a verified-pending success; here the stub holds it for 35 s after the callback.
     const slow = harness({ stub: { confirmMs: 35_000 } });
     const { c: c2 } = await attendant(slow);

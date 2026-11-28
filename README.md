@@ -19,9 +19,10 @@ of [mpesa-gateway](https://github.com/Victor-Wambua/mpesa-gateway), which it cal
 - **It is** a working sale flow, dashboard and owner tools, tested against a deterministic stand-in for the gateway.
 - **It does not move real money.** The demo runs against the owner's `mpesa-gateway` in **mock mode** (no prompt is
   sent; results are simulated). The gateway also has a separate Safaricom **sandbox** instance. Against that sandbox
-  one payment has been completed with a PIN (KES 1, 2026-11-28): the success callback arrived after about 9 seconds
-  and the gateway only marked it succeeded once its STK Query agreed, about 30 seconds after the push. That is a
-  single sample. Whether a sandbox success takes money from a real wallet has not been checked.
+  two payments have been completed with a PIN (KES 1 each, 2026-11-28, both by the owner on their own numbers; the
+  second through the Duka storefront after a cancelled first attempt). In the first, the success callback arrived
+  after about 9 seconds and the gateway only marked it succeeded once its STK Query agreed, about 30 seconds after
+  the push. Two is still a small sample. Whether a sandbox success debits a real wallet has **not** been checked.
 - A real kiosk needs a live till or paybill through Safaricom's Daraja "Go Live" process. That has not been done.
 - English only for now. All copy lives in `web/src/strings.ts` so Kiswahili can be added.
 - One shop, one owner (or more), several attendants. Amount only per sale; no items.
@@ -35,15 +36,15 @@ of [mpesa-gateway](https://github.com/Victor-Wambua/mpesa-gateway), which it cal
 3. **Amount** on a big keypad, whole shillings, up to the shop's limit; amounts over a threshold get a confirm step.
 4. **Request payment.** The status screen follows the sale's real state:
 
-   | Screen says                          | When                                                                                                                                                       |
-   | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | Waiting for the customer (countdown) | Gateway `pending`, no reply yet. The countdown is the gateway's own deadline.                                                                              |
-   | **Confirming the payment**           | Gateway still `pending` but M-Pesa has replied; the gateway is verifying with an STK Query. Seen to take 30 s or more in the sandbox. Never shown as Paid. |
-   | **Paid** (receipt, amount, time)     | Gateway `succeeded`. Only then.                                                                                                                            |
-   | Cancelled by the customer            | Gateway `cancelled`.                                                                                                                                       |
-   | No response in time                  | Gateway `timed_out`.                                                                                                                                       |
-   | Payment failed (with the reason)     | Gateway `failed`, or the gateway refused the request.                                                                                                      |
-   | **Needs a person to check**          | Gateway `needs_review` (for example a late success or a reply that the check contradicts). Never Paid, no retry.                                           |
+   | Screen says                          | When                                                                                                                                                                                                              |
+   | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Waiting for the customer (countdown) | Gateway `pending`, no reply yet. The countdown is the gateway's own deadline.                                                                                                                                     |
+   | **Confirming the payment**           | Gateway still `pending` but M-Pesa has replied; the gateway is verifying with an STK Query. About 20 s after the callback in the first sandbox payment; two samples are too few to say more. Never shown as Paid. |
+   | **Paid** (receipt, amount, time)     | Gateway `succeeded`. Only then.                                                                                                                                                                                   |
+   | Cancelled by the customer            | Gateway `cancelled`.                                                                                                                                                                                              |
+   | No response in time                  | Gateway `timed_out`.                                                                                                                                                                                              |
+   | Payment failed (with the reason)     | Gateway `failed`, or the gateway refused the request.                                                                                                                                                             |
+   | **Needs a person to check**          | Gateway `needs_review` (for example a late success or a reply that the check contradicts). Never Paid, no retry.                                                                                                  |
 
    **Retry** sends a new prompt (new idempotency key, same customer and amount; after "no response" it first warns that
    a late approval of the first prompt would also be charged). **Cancel sale** is always possible; if the gateway later
@@ -142,8 +143,14 @@ Verified by automated tests (no test calls a real gateway):
 
 Not verified:
 
-- Nothing has run against the deployed gateway or the sandbox from this app. The stub follows the gateway's documented
-  contract and mock scenarios; its result descriptions are illustrative.
+- The automated tests use a stub that follows the gateway's documented contract and mock scenarios; its result
+  descriptions are illustrative. No test calls a real gateway.
+- Seen once against the sandbox from this app (2026-11-28): KioskPay's own sandbox deployment sent a real prompt that
+  reached the owner's phone. It was not approved in time: M-Pesa answered ResultCode 1037, "No response from user",
+  26 seconds after the push, and both the gateway and KioskPay recorded `timed_out`. That is one observation of the
+  no-response path. A KioskPay sale approved with a PIN against the sandbox has not been observed. The two
+  PIN-approved sandbox payments above went through the gateway and the Duka storefront, not through this app.
+- Whether a sandbox success debits a real wallet has not been checked.
 - No live till or paybill, no real customer, no real money.
 - Not tested on a physical low-end Android phone or a real 2G connection. The shell is about **27 KB gzipped**
   (JS 22.3 KB, CSS 3.9 KB, HTML 0.5 KB).
