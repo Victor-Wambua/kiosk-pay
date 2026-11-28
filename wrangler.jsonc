@@ -3,6 +3,10 @@
   "name": "kiosk-pay",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-20",
+  // Without this, a Worker on workers.dev cannot fetch another workers.dev Worker on the same account: the request
+  // comes back as Cloudflare error 1042 (an HTML-ish error page, not JSON). With it, fetch() always goes out over
+  // the public internet, which is how the deployed gateway is reached.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   // The PWA is built into dist/web by `npm run build:web`. API routes run the Worker first.
   "assets": {
     "directory": "./dist/web",

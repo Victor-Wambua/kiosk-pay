@@ -15,6 +15,12 @@ export function httpGateway(
   timeoutMs = 8000,
 ): GatewayClient {
   const call = async (method: string, path: string, body?: unknown, idemKey?: string): Promise<GatewayResponse> => {
+    const r = await callOnce(method, path, body, idemKey);
+    // An unclear answer is never a success or a failure; log why (no secrets, no phone numbers) so it can be diagnosed.
+    if (r.kind === 'unavailable') console.warn('gateway unavailable', method, path, r.reason);
+    return r;
+  };
+  const callOnce = async (method: string, path: string, body?: unknown, idemKey?: string): Promise<GatewayResponse> => {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${secretKey}`,
     };
